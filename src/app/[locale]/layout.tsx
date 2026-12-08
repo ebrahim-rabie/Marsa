@@ -4,6 +4,7 @@ import { Bricolage_Grotesque, Reem_Kufi, IBM_Plex_Sans, IBM_Plex_Sans_Arabic } f
 import type { Metadata, Viewport } from 'next';
 import { Nav } from '@/components/layout/nav';
 import { Footer } from '@/components/layout/footer';
+import { PwaInstallBanner } from '@/components/layout/pwa-install-banner';
 import { ToastProvider } from '@/components/ui/toast';
 import '../globals.css';
 
@@ -71,6 +72,7 @@ export default async function RootLayout({
               {children}
             </main>
             <Footer locale={locale} />
+            <PwaInstallBanner locale={locale} />
           </ToastProvider>
         </NextIntlClientProvider>
       </body>
