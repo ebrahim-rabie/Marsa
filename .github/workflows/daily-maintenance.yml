@@ -1,0 +1,22 @@
+name: Daily Stale Records Expiry Maintenance
+
+on:
+  schedule:
+    # Runs every day at 02:00 UTC to expire stale RFQs, quotes, and supplier verifications
+    - cron: '0 2 * * *'
+  workflow_dispatch:
+
+jobs:
+  expire-stale:
+    name: Trigger Daily Expiry Endpoint
+    runs-on: ubuntu-latest
+    steps:
+      - name: Call /api/cron/expire-stale
+        run: |
+          if [ -z "${{ secrets.APP_URL }}" ]; then
+            echo "APP_URL secret is not configured; skipping daily maintenance."
+            exit 0
+          fi
+          curl --fail --silent --show-error \
+            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \
+            "${{ secrets.APP_URL }}/api/cron/expire-stale"

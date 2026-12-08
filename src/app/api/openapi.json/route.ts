@@ -88,6 +88,9 @@ export async function GET() {
                 },
               },
             },
+            '429': {
+              description: 'Rate limit exceeded (10 requests / 15 minutes per IP).',
+            },
             '500': {
               description: 'Paymob gateway or server error.',
               content: {
@@ -179,6 +182,7 @@ export async function GET() {
             '200': { description: 'File uploaded and storageRef returned.' },
             '400': { description: 'Invalid bucket, MIME type, or file size.' },
             '401': { description: 'Authentication required for non-guest buckets.' },
+            '429': { description: 'Rate limit exceeded (20 requests / 15 minutes per IP).' },
           },
         },
       },
@@ -232,6 +236,49 @@ export async function GET() {
                 'application/json': {
                   schema: {
                     $ref: '#/components/schemas/CronKeepaliveResponse',
+                  },
+                },
+              },
+            },
+            '401': {
+              description: 'Unauthorized: Invalid or missing Bearer token.',
+              content: {
+                'application/json': {
+                  schema: {
+                    $ref: '#/components/schemas/ErrorResponse',
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+      '/api/cron/expire-stale': {
+        get: {
+          tags: ['Maintenance & Cron'],
+          summary: 'Daily Expiry Maintenance Sweep',
+          description:
+            'Expires open buy requests past expires_at, expires pending quotes past valid_until, and downgrades suppliers whose verification audits have expired. Protected by Bearer CRON_SECRET.',
+          operationId: 'cronExpireStale',
+          security: [
+            {
+              CronBearerAuth: [],
+            },
+          ],
+          responses: {
+            '200': {
+              description: 'Maintenance sweep completed with counts of affected records.',
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    properties: {
+                      status: { type: 'string', example: 'ok' },
+                      timestamp: { type: 'string', format: 'date-time' },
+                      expiredRfqs: { type: 'integer', example: 2 },
+                      expiredQuotes: { type: 'integer', example: 4 },
+                      downgradedSuppliers: { type: 'integer', example: 0 },
+                    },
                   },
                 },
               },
