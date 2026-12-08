@@ -1,0 +1,22 @@
+name: Supabase Free-Tier Keepalive
+
+on:
+  schedule:
+    # Runs every 5 days at 06:00 UTC to prevent Supabase 7-day free-tier auto-pause
+    - cron: '0 6 */5 * *'
+  workflow_dispatch:
+
+jobs:
+  ping:
+    name: Ping Keepalive Endpoint
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger /api/cron/keepalive
+        run: |
+          if [ -z "${{ secrets.APP_URL }}" ]; then
+            echo "APP_URL secret is not configured; skipping ping."
+            exit 0
+          fi
+          curl --fail --silent --show-error \
+            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \
+            "${{ secrets.APP_URL }}/api/cron/keepalive"
