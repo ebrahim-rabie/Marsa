@@ -314,8 +314,8 @@ export default async function SuppliersPage({
                   {(isAr ? sup.categoriesAr : sup.categories).map((cat, idx) => (
                     <Badge
                       key={idx}
-                      variant="default"
-                      className="text-[11px] py-0 px-2 bg-gray-50"
+                      variant="outline"
+                      className="text-[11px] py-0.5 px-2 bg-sea-mist text-[#0F4C5C] border-[#D2DDDB]"
                     >
                       {cat}
                     </Badge>
