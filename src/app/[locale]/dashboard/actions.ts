@@ -456,3 +456,139 @@ export async function sendOrderMessageAction(input: {
   revalidatePath(`/${locale}/dashboard/orders/${input.orderNumber}`);
   return { success: true, data };
 }
+
+export async function submitBankTransferProofAction(input: {
+  orderNumber: string;
+  reference: string;
+  amount: number;
+  currency?: string;
+  proofStorageRef?: string;
+  notes?: string;
+  locale?: string;
+}): Promise<ActionResponse<{ paymentId: string }>> {
+  const locale = input.locale === 'en' ? 'en' : 'ar';
+  const isAr = locale === 'ar';
+
+  const auth = await getCurrentAuthContext();
+  if (!auth) {
+    return {
+      success: false,
+      error: isAr ? 'يرجى تسجيل الدخول لإرسال إيصال التحويل' : 'Authentication required',
+    };
+  }
+
+  const orderNumber = input.orderNumber?.trim();
+  const reference = input.reference?.trim();
+  const amount = Number(input.amount);
+  const currency =
+    input.currency === 'EGP' || input.currency === 'CNY' ? input.currency : 'USD';
+
+  if (!orderNumber || !reference || !Number.isFinite(amount) || amount <= 0) {
+    return {
+      success: false,
+      error: isAr
+        ? 'يرجى إدخال رقم التحويل البنكي والمبلغ بشكل صحيح'
+        : 'Please enter a valid bank transfer reference and positive amount',
+    };
+  }
+
+  const order = await getOrderByNumber(orderNumber);
+  if (!order) {
+    return {
+      success: false,
+      error: isAr ? 'الطلب غير موجود' : 'Order not found',
+    };
+  }
+
+  const isAdmin = auth.profile?.role === 'admin';
+  if (order.buyer_id !== auth.userId && !isAdmin) {
+    return {
+      success: false,
+      error: isAr ? 'غير مصرح لك بتسجيل دفعة لهذا الطلب' : 'Not authorized for this order',
+    };
+  }
+
+  if (order.deposit_paid) {
+    return {
+      success: false,
+      error: isAr ? 'تم تأكيد سداد مقدم هذا الطلب بالفعل' : 'Deposit is already marked as paid',
+    };
+  }
+
+  if (order.status === 'cancelled') {
+    return {
+      success: false,
+      error: isAr ? 'لا يمكن السداد لطلب ملغى' : 'Cannot submit payment for a cancelled order',
+    };
+  }
+
+  try {
+    const admin = createSupabaseAdminClient();
+    const { data: payment, error: payErr } = await admin
+      .from('payments')
+      .insert({
+        order_id: order.id,
+        type: 'deposit',
+        amount,
+        currency,
+        status: 'pending',
+        method: 'bank_transfer',
+        reference,
+      })
+      .select('id')
+      .single();
+
+    if (payErr || !payment) {
+      const isDuplicate = payErr?.code === '23505';
+      return {
+        success: false,
+        error: isDuplicate
+          ? isAr
+            ? 'رقم مرجع التحويل البنكي مسجّل مسبقاً'
+            : 'This bank transfer reference has already been submitted'
+          : payErr?.message ||
+            (isAr ? 'تعذر تسجيل إيصال التحويل البنكي' : 'Failed to submit bank transfer proof'),
+      };
+    }
+
+    const proofRef = input.proofStorageRef?.trim();
+    if (proofRef) {
+      const { data: existingDoc } = await admin
+        .from('documents')
+        .select('id')
+        .eq('order_id', order.id)
+        .eq('file_url', proofRef)
+        .maybeSingle();
+
+      if (!existingDoc) {
+        await admin.from('documents').insert({
+          order_id: order.id,
+          company_id: auth.profile?.company_id || null,
+          type: 'invoice',
+          name: `Bank Proof - ${reference}`,
+          file_url: proofRef,
+          uploaded_by: auth.userId,
+        });
+      }
+    }
+
+    const notesSnippet = input.notes?.trim() ? ` — ${input.notes.trim().slice(0, 140)}` : '';
+    await notifyAdmins({
+      type: 'bank_proof_submitted',
+      title: `Bank Deposit Proof Submitted (${orderNumber})`,
+      titleAr: `تم رفع إيصال تحويل بنكي للأوردر ${orderNumber}`,
+      body: `Ref: ${reference} | Amount: ${currency} ${amount.toLocaleString()}${notesSnippet}`,
+      bodyAr: `مرجع: ${reference} | المبلغ: ${currency} ${amount.toLocaleString()}${notesSnippet}`,
+      link: `/${locale}/admin`,
+    });
+
+    revalidatePath(`/${locale}/dashboard/orders/${orderNumber}`);
+    revalidatePath(`/${locale}/admin`);
+    return { success: true, data: { paymentId: payment.id } };
+  } catch (err: unknown) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : 'Unexpected error submitting proof',
+    };
+  }
+}

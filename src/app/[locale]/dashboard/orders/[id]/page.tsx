@@ -7,6 +7,7 @@ import { DealProgress } from '@/components/ui/deal-progress';
 import { VerificationBadge } from '@/components/ui/verification-badge';
 import { OrderInteractiveClient } from '@/components/features/orders/order-interactive-client';
 import { ApproveInspectionButton } from '@/components/features/orders/approve-inspection-button';
+import { DepositPaymentDialog } from '@/components/features/orders/deposit-payment-dialog';
 import {
   CustomsTrackerCard,
   type CustomsStage,
@@ -63,6 +64,9 @@ export default async function OrderDetailPage({
   const depositPaid = order?.deposit_paid ?? true;
   const balanceReleased = order?.balance_released ?? false;
   const status = order?.status ?? 'active';
+  const hasPendingBankProof = (detail?.payments || []).some(
+    (p) => p.type === 'deposit' && p.status === 'pending'
+  );
 
   const defectRate =
     inspection && inspection.total_units && inspection.total_units > 0
@@ -133,6 +137,16 @@ export default async function OrderDetailPage({
           </div>
         </div>
         <div className="flex flex-col gap-2 min-w-[220px]">
+          {!depositPaid && status === 'active' && (
+            <DepositPaymentDialog
+              orderNumber={orderNumber}
+              orderUuid={order?.id}
+              depositAmount={depositAmount}
+              currency={currency}
+              hasPendingBankProof={hasPendingBankProof}
+              locale={locale}
+            />
+          )}
           <ApproveInspectionButton
             orderNumber={orderNumber}
             locale={locale}
@@ -212,6 +226,13 @@ export default async function OrderDetailPage({
                 </span>
               </div>
             </div>
+            {!depositPaid && hasPendingBankProof && (
+              <div className="rounded-md bg-amber-50 border border-amber-200 px-3 py-2 text-xs text-amber-900">
+                {isAr
+                  ? 'تم استلام إيصال التحويل البنكي وجاري التحقق منه بواسطة فريق مرسى.'
+                  : 'Bank transfer receipt received — pending verification by Marsa Operations.'}
+              </div>
+            )}
             <div className="flex justify-between items-center pb-2 border-b border-gray-100">
               <div className="flex flex-col">
                 <span className="text-steel">{t('balance')}</span>
