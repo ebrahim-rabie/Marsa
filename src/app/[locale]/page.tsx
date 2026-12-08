@@ -1,5 +1,6 @@
 import { setRequestLocale } from 'next-intl/server';
 import Link from 'next/link';
+import { getWhatsAppUrl } from '@/lib/config';
 
 export default async function LandingPage({ params }: { params: Promise<{ locale: string }> }) {
   const { locale } = await params;
@@ -275,7 +276,7 @@ export default async function LandingPage({ params }: { params: Promise<{ locale
                 {isAr ? 'ابعت طلب شراء' : 'Send a buy request'}
               </Link>
               <a 
-                href="https://wa.me/201000000000" 
+                href={getWhatsAppUrl()} 
                 target="_blank" 
                 rel="noopener noreferrer"
                 className="flex items-center gap-2 text-white hover:text-[#F2B01E] transition-colors font-medium"

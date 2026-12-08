@@ -2,6 +2,7 @@ import { getTranslations, setRequestLocale } from 'next-intl/server';
 import { ShieldCheck, MapPin, MessageCircle, Quote } from 'lucide-react';
 import Link from 'next/link';
 import { ReviewDialog } from '@/components/features/reviews/review-dialog';
+import { getWhatsAppUrl } from '@/lib/config';
 
 export default async function SupplierProfilePage({
   params,
@@ -34,7 +35,7 @@ export default async function SupplierProfilePage({
               </div>
               <div className="mt-4 md:mt-0 flex gap-3">
                 <a 
-                  href={`https://wa.me/201000000000?text=${encodeURIComponent(`مرحباً، أود الاستفسار عن التوريد من مصنع Zhejiang Future Packaging Co. (${id})`)}`}
+                  href={getWhatsAppUrl(`مرحباً، أود الاستفسار عن التوريد من مصنع Zhejiang Future Packaging Co. (${id})`)}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="bg-white border border-harbor-petrol text-harbor-petrol px-4 py-2 rounded-lg font-medium hover:bg-harbor-petrol/5 transition-colors flex items-center gap-2"

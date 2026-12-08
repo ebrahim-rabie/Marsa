@@ -3,6 +3,7 @@
 import { useEffect } from 'react';
 import { Button } from '@/components/ui/button';
 import { AlertCircle } from 'lucide-react';
+import { getWhatsAppUrl } from '@/lib/config';
 
 export default function ErrorBoundary({
   error,
@@ -34,7 +35,7 @@ export default function ErrorBoundary({
           إعادة المحاولة الآن
         </Button>
         <a
-          href="https://wa.me/201000000000?text=%D9%85%D8%B1%D8%AD%D8%A8%D8%A7%D9%8B%D8%8C%20%D9%88%D8%A7%D8%AC%D9%87%D8%AA%20%D8%AE%D8%B7%D8%A3%20%D9%81%D9%8A%20%D8%A7%D9%84%D9%85%D9%88%D9%82%D8%B9"
+          href={getWhatsAppUrl('مرحباً، واجهت خطأ في الموقع')}
           target="_blank"
           rel="noopener noreferrer"
           className="inline-flex items-center justify-center bg-white border border-[#D2DDDB] hover:bg-gray-50 text-[#0F4C5C] text-sm font-semibold h-10 px-4 rounded-md transition-colors"

@@ -6,6 +6,7 @@ import { useTranslations } from 'next-intl';
 import { useParams, usePathname } from 'next/navigation';
 
 import { RoleSwitcher } from './role-switcher';
+import { arePortalsEnabled, isDemoModeEnabledClient } from '@/lib/config';
 
 export function Nav() {
   const t = useTranslations('Nav');
@@ -14,6 +15,8 @@ export function Nav() {
   const locale = (params?.locale as string) || 'ar';
   const isAr = locale === 'ar';
   const [isOpen, setIsOpen] = useState(false);
+  const showDemoSwitcher = isDemoModeEnabledClient();
+  const showPortals = arePortalsEnabled();
 
   const toggleMenu = () => setIsOpen(!isOpen);
 
@@ -45,21 +48,28 @@ export function Nav() {
               <Link href={`/${locale}/suppliers`} className="hover:text-[#F2B01E] transition-colors">
                 {t('suppliers', { fallback: isAr ? 'دليل المصانع' : 'Suppliers' })}
               </Link>
-              <Link href={`/${locale}/dashboard`} className="hover:text-[#F2B01E] transition-colors">
-                {t('dashboard', { fallback: isAr ? 'لوحة المشتري' : 'Dashboard' })}
+              <Link href={`/${locale}/about`} className="hover:text-[#F2B01E] transition-colors">
+                {t('about', { fallback: isAr ? 'عن مرسى' : 'About Marsa' })}
               </Link>
-              <Link href={`/${locale}/supplier-portal`} className="hover:text-[#F2B01E] transition-colors text-white/80">
-                {isAr ? 'بوابة المصانع' : 'Supplier Portal'}
-              </Link>
-              <Link href={`/${locale}/admin`} className="hover:text-[#F2B01E] transition-colors text-white/70">
-                {isAr ? 'الإدارة' : 'Admin'}
-              </Link>
+              {showPortals && (
+                <>
+                  <Link href={`/${locale}/dashboard`} className="hover:text-[#F2B01E] transition-colors">
+                    {t('dashboard', { fallback: isAr ? 'لوحة المشتري' : 'Dashboard' })}
+                  </Link>
+                  <Link href={`/${locale}/supplier-portal`} className="hover:text-[#F2B01E] transition-colors text-white/80">
+                    {isAr ? 'بوابة المصانع' : 'Supplier Portal'}
+                  </Link>
+                  <Link href={`/${locale}/admin`} className="hover:text-[#F2B01E] transition-colors text-white/70">
+                    {isAr ? 'الإدارة' : 'Admin'}
+                  </Link>
+                </>
+              )}
             </div>
           </div>
 
           {/* Right Actions & Language Switcher */}
           <div className="hidden sm:flex items-center gap-3">
-            <RoleSwitcher locale={locale} />
+            {showDemoSwitcher && <RoleSwitcher locale={locale} />}
 
             <Link
               href={switchLangUrl}
@@ -131,15 +141,22 @@ export function Nav() {
               <Link href={`/${locale}/suppliers`} onClick={toggleMenu} className="py-2 hover:text-[#F2B01E]">
                 {isAr ? 'دليل المصانع الموثّقة' : 'Verified Suppliers'}
               </Link>
-              <Link href={`/${locale}/dashboard`} onClick={toggleMenu} className="py-2 hover:text-[#F2B01E]">
-                {isAr ? 'لوحة تحكم المشتري' : 'Buyer Dashboard'}
+              <Link href={`/${locale}/about`} onClick={toggleMenu} className="py-2 hover:text-[#F2B01E]">
+                {isAr ? 'عن مرسى' : 'About Marsa'}
               </Link>
-              <Link href={`/${locale}/supplier-portal`} onClick={toggleMenu} className="py-2 hover:text-[#F2B01E]">
-                {isAr ? 'بوابة الموردين والمصانع' : 'Supplier Portal'}
-              </Link>
-              <Link href={`/${locale}/admin`} onClick={toggleMenu} className="py-2 hover:text-[#F2B01E]">
-                {isAr ? 'لوحة تحكم الإدارة' : 'Admin Control'}
-              </Link>
+              {showPortals && (
+                <>
+                  <Link href={`/${locale}/dashboard`} onClick={toggleMenu} className="py-2 hover:text-[#F2B01E]">
+                    {isAr ? 'لوحة تحكم المشتري' : 'Buyer Dashboard'}
+                  </Link>
+                  <Link href={`/${locale}/supplier-portal`} onClick={toggleMenu} className="py-2 hover:text-[#F2B01E]">
+                    {isAr ? 'بوابة الموردين والمصانع' : 'Supplier Portal'}
+                  </Link>
+                  <Link href={`/${locale}/admin`} onClick={toggleMenu} className="py-2 hover:text-[#F2B01E]">
+                    {isAr ? 'لوحة تحكم الإدارة' : 'Admin Control'}
+                  </Link>
+                </>
+              )}
 
               <hr className="border-white/10 my-2" />
 
