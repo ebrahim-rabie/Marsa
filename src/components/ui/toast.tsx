@@ -22,19 +22,23 @@ const ToastContext = React.createContext<ToastContextType | undefined>(undefined
 
 export function ToastProvider({ children }: { children: React.ReactNode }) {
   const [toasts, setToasts] = React.useState<ToastMessage[]>([]);
-
-  const toast = React.useCallback((message: Omit<ToastMessage, 'id'>) => {
-    const id = Math.random().toString(36).substring(2, 9);
-    setToasts((prev) => [...prev, { ...message, id }]);
-
-    setTimeout(() => {
-      removeToast(id);
-    }, 5000);
-  }, []);
+  const nextIdRef = React.useRef(1);
 
   const removeToast = React.useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
+
+  const toast = React.useCallback(
+    (message: Omit<ToastMessage, 'id'>) => {
+      const id = `toast-${nextIdRef.current++}`;
+      setToasts((prev) => [...prev, { ...message, id }]);
+
+      setTimeout(() => {
+        removeToast(id);
+      }, 5000);
+    },
+    [removeToast]
+  );
 
   return (
     <ToastContext.Provider value={{ toasts, toast, removeToast }}>

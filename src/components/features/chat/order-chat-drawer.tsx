@@ -1,9 +1,8 @@
 'use client';
 
 import { useState, useRef, useEffect } from 'react';
-import { useTranslations } from 'next-intl';
-import { 
-  X, Send, Languages, Sparkles, MessageSquare, 
+import {
+  X, Send, Sparkles,
   Paperclip, Building2, User, CheckCheck, Globe2
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -80,14 +79,13 @@ export function OrderChatDrawer({
     'msg-3': true,
   });
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const messageSeqRef = useRef(INITIAL_DEMO_MESSAGES.length + 1);
 
   useEffect(() => {
     if (isOpen) {
       messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
     }
   }, [isOpen, messages]);
-
-  if (!isOpen) return null;
 
   const toggleTranslate = (msgId: string) => {
     setShowTranslatedMap(prev => ({
@@ -113,8 +111,9 @@ export function OrderChatDrawer({
       targetLang,
     });
 
+    const newMsgId = `msg-${messageSeqRef.current++}`;
     const newMsg: ChatMessage = {
-      id: `msg-${Date.now()}`,
+      id: newMsgId,
       orderId: orderNumber,
       senderId: currentRole === 'buyer' ? 'buyer-me' : 'supplier-me',
       senderName: currentRole === 'buyer' 
@@ -132,7 +131,7 @@ export function OrderChatDrawer({
     setShowTranslatedMap(prev => ({ ...prev, [newMsg.id]: true }));
     setIsTranslating(false);
 
-    // Simulate smart partner response in demo mode after 2 seconds
+    // Simulate smart partner response in demo mode after 1.6 seconds
     if (currentRole === 'buyer') {
       setTimeout(async () => {
         const factoryReplyZh = '收到您的确认，我们正在按照既定技术规格与ACID要求推进生产！';
@@ -142,8 +141,9 @@ export function OrderChatDrawer({
           targetLang: 'ar',
         });
 
+        const replyId = `msg-${messageSeqRef.current++}`;
         const replyMsg: ChatMessage = {
-          id: `msg-${Date.now() + 1}`,
+          id: replyId,
           orderId: orderNumber,
           senderId: 'partner-sim',
           senderName: partnerName,
@@ -160,6 +160,8 @@ export function OrderChatDrawer({
       }, 1600);
     }
   };
+
+  if (!isOpen) return null;
 
   const handleQuickReply = (templateText: string) => {
     handleSendMessage(templateText);

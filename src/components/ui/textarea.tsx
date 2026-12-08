@@ -16,7 +16,8 @@ export const Textarea = React.forwardRef<HTMLTextAreaElement, TextareaProps>(
     { className, label, error, helperText, showCount, maxLength, id, value, onChange, ...props },
     ref
   ) => {
-    const textareaId = id || React.useId();
+    const generatedId = React.useId();
+    const textareaId = id ?? generatedId;
     const [charCount, setCharCount] = React.useState(
       typeof value === 'string' ? value.length : 0
     );

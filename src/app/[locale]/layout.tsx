@@ -4,6 +4,7 @@ import { Bricolage_Grotesque, Reem_Kufi, IBM_Plex_Sans, IBM_Plex_Sans_Arabic } f
 import type { Metadata, Viewport } from 'next';
 import { Nav } from '@/components/layout/nav';
 import { Footer } from '@/components/layout/footer';
+import { ToastProvider } from '@/components/ui/toast';
 import '../globals.css';
 
 const bricolageGrotesque = Bricolage_Grotesque({
@@ -64,11 +65,13 @@ export default async function RootLayout({
     `}>
       <body className="min-h-screen flex flex-col bg-[#F3F7F6] text-[#0A2F38]">
         <NextIntlClientProvider messages={messages} locale={locale}>
-          <Nav />
-          <main className="flex-1 pt-16">
-            {children}
-          </main>
-          <Footer locale={locale} />
+          <ToastProvider>
+            <Nav />
+            <main className="flex-1 pt-16">
+              {children}
+            </main>
+            <Footer locale={locale} />
+          </ToastProvider>
         </NextIntlClientProvider>
       </body>
     </html>

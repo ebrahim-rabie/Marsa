@@ -1,7 +1,31 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useState, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
+
+type DemoRole = 'buyer' | 'supplier' | 'admin';
+
+const roleListeners = new Set<() => void>();
+
+function subscribeDemoRole(callback: () => void) {
+  roleListeners.add(callback);
+  return () => {
+    roleListeners.delete(callback);
+  };
+}
+
+function getDemoRoleSnapshot(): DemoRole {
+  if (typeof document === 'undefined') return 'buyer';
+  const match = document.cookie.match(/marsa_demo_user=([^;]+)/);
+  if (match && ['buyer', 'supplier', 'admin'].includes(match[1])) {
+    return match[1] as DemoRole;
+  }
+  return 'buyer';
+}
+
+function getServerDemoRoleSnapshot(): DemoRole {
+  return 'buyer';
+}
 
 interface RoleSwitcherProps {
   locale: string;
@@ -10,23 +34,16 @@ interface RoleSwitcherProps {
 export function RoleSwitcher({ locale }: RoleSwitcherProps) {
   const router = useRouter();
   const isAr = locale === 'ar';
-  const [activeRole, setActiveRole] = useState<'buyer' | 'supplier' | 'admin'>('buyer');
+  const activeRole = useSyncExternalStore(
+    subscribeDemoRole,
+    getDemoRoleSnapshot,
+    getServerDemoRoleSnapshot
+  );
   const [isOpen, setIsOpen] = useState(false);
 
-  useEffect(() => {
-    // Read cookie on mount
-    const match = document.cookie.match(/marsa_demo_user=([^;]+)/);
-    if (match) {
-      const role = match[1] as 'buyer' | 'supplier' | 'admin';
-      if (['buyer', 'supplier', 'admin'].includes(role)) {
-        setActiveRole(role);
-      }
-    }
-  }, []);
-
-  const handleSwitch = (role: 'buyer' | 'supplier' | 'admin') => {
-    document.cookie = `marsa_demo_user=${role}; path=/; max-age=604800`;
-    setActiveRole(role);
+  const handleSwitch = (role: DemoRole) => {
+    document.cookie = `marsa_demo_user=${role}; path=/; max-age=604800; samesite=lax`;
+    roleListeners.forEach((listener) => listener());
     setIsOpen(false);
 
     let targetPath = `/${locale}/dashboard`;
