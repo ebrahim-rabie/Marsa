@@ -7,6 +7,7 @@ import {
   isValidUuid,
   type BuyRequestStatus,
   type InspectionResult,
+  type TradeCreditStatus,
   type VerificationMethod,
 } from '@/lib/database';
 import { dispatchNotification } from '@/lib/notifications';
@@ -684,6 +685,77 @@ export async function adminAdvanceStageAction(input: {
     return {
       success: false,
       error: err instanceof Error ? err.message : 'Failed to advance order stage',
+    };
+  }
+}
+
+const VALID_CREDIT_STATUSES = new Set<TradeCreditStatus>([
+  'submitted',
+  'under_review',
+  'pre_approved',
+  'partner_referred',
+  'declined',
+]);
+
+export async function reviewTradeCreditAction(input: {
+  applicationId: string;
+  status: TradeCreditStatus;
+  partnerName?: string;
+  reviewerNotes?: string;
+  locale?: string;
+}): Promise<AdminActionResponse> {
+  const locale = input.locale === 'en' ? 'en' : 'ar';
+  const isAr = locale === 'ar';
+
+  const guard = await requireAdmin(isAr);
+  if (!guard.ok) return { success: false, error: guard.error };
+
+  if (!isValidUuid(input.applicationId) || !VALID_CREDIT_STATUSES.has(input.status)) {
+    return {
+      success: false,
+      error: isAr ? 'بيانات طلب التمويل غير صالحة' : 'Invalid trade credit review payload',
+    };
+  }
+
+  try {
+    const admin = createSupabaseAdminClient();
+    const { data: app, error } = await admin
+      .from('trade_credit_applications')
+      .update({
+        status: input.status,
+        partner_name: input.partnerName?.trim() || null,
+        reviewer_notes: input.reviewerNotes?.trim() || null,
+        reviewed_by: guard.auth.userId,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', input.applicationId)
+      .select('applicant_id, requested_amount, currency')
+      .single();
+
+    if (error || !app) {
+      return {
+        success: false,
+        error: error?.message || (isAr ? 'تعذر تحديث طلب التمويل' : 'Failed to update application'),
+      };
+    }
+
+    await dispatchNotification({
+      userId: app.applicant_id,
+      type: 'trade_credit_updated',
+      title: `Trade Finance Application Updated (${input.status})`,
+      titleAr: `تحديث حالة طلب التمويل التجاري (${input.status})`,
+      body: `Your request for ${app.currency} ${Number(app.requested_amount).toLocaleString()} is now ${input.status}${input.partnerName?.trim() ? ` via ${input.partnerName.trim()}` : ''}.`,
+      bodyAr: `تم تحديث طلبك بقيمة ${Number(app.requested_amount).toLocaleString()} ${app.currency} إلى: ${input.status}${input.partnerName?.trim() ? ` عبر ${input.partnerName.trim()}` : ''}.`,
+      link: `/${locale}/dashboard/finance`,
+    });
+
+    revalidatePath(`/${locale}/admin`);
+    revalidatePath(`/${locale}/dashboard/finance`);
+    return { success: true };
+  } catch (err: unknown) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : 'Failed to review credit application',
     };
   }
 }

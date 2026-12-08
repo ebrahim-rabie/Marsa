@@ -18,6 +18,7 @@ import { UploadInspectionDialog } from '@/components/features/admin/upload-inspe
 import { ConfirmPaymentButton } from '@/components/features/admin/confirm-payment-button';
 import { AdminAddQuoteDialog } from '@/components/features/admin/admin-add-quote-dialog';
 import { AdvanceStageDialog } from '@/components/features/admin/advance-stage-dialog';
+import { ReviewCreditDialog } from '@/components/features/admin/review-credit-dialog';
 import { VerificationBadge } from '@/components/ui/verification-badge';
 import { getAdminDashboardData } from '@/lib/database';
 import { DEAL_STAGES, getDealStageMeta } from '@/lib/constants';
@@ -42,8 +43,13 @@ export default async function AdminDashboard({
 
   return (
     <div className="container mx-auto p-4 space-y-6 bg-sea-mist min-h-screen">
-      <div className="flex justify-between items-center">
+      <div className="flex flex-wrap justify-between items-center gap-3">
         <h1 className="text-3xl font-bold text-harbor-petrol">{t('title')}</h1>
+        <Link href={`/${locale}/admin/analytics`}>
+          <Button variant="primary" size="sm">
+            {isAr ? 'تحليلات الصفقات والتصدير (CSV)' : 'Trade Analytics & CSV Export'}
+          </Button>
+        </Link>
       </div>
 
       {/* Live KPI Cards */}
@@ -440,6 +446,71 @@ export default async function AdminDashboard({
             )}
           </Card>
         </div>
+      </div>
+
+      {/* Trade Finance Pre-Qualification Queue */}
+      <div className="space-y-4">
+        <div className="flex items-center justify-between">
+          <h2 className="text-xl font-bold text-harbor-petrol">
+            {isAr
+              ? 'طلبات التأهيل للتمويل التجاري (شركاء مرسى المرخصون)'
+              : 'Trade Finance Pre-Qualification Queue'}
+          </h2>
+          {data.creditApplications.length > 0 && (
+            <Badge variant="outline" className="font-mono text-harbor-petrol">
+              {data.creditApplications.length}
+            </Badge>
+          )}
+        </div>
+        <Card className="bg-white shadow-sm">
+          {data.creditApplications.length === 0 ? (
+            <div className="p-6 text-center text-sm text-steel">
+              {isAr
+                ? 'لا توجد طلبات تمويل تجاري مسجلة حالياً.'
+                : 'No trade finance pre-qualification applications yet.'}
+            </div>
+          ) : (
+            <div className="divide-y divide-gray-100">
+              {data.creditApplications.map(({ application, applicantName, companyName }) => {
+                const amountLabel = `${application.currency} ${Number(
+                  application.requested_amount
+                ).toLocaleString()} (${application.tenor_days}d)`;
+                return (
+                  <div
+                    key={application.id}
+                    className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                  >
+                    <div className="space-y-0.5">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-mono text-xs font-bold text-[#0F4C5C]">
+                          {amountLabel}
+                        </span>
+                        <Badge variant="outline" className="text-[11px]">
+                          {application.facility_type}
+                        </Badge>
+                        <Badge variant="outline" className="text-[11px]">
+                          {application.status}
+                        </Badge>
+                      </div>
+                      <p className="text-xs text-steel">
+                        {applicantName} • {companyName}
+                        {application.partner_name ? ` • ${application.partner_name}` : ''}
+                      </p>
+                    </div>
+                    <ReviewCreditDialog
+                      applicationId={application.id}
+                      applicantName={applicantName}
+                      amountLabel={amountLabel}
+                      currentStatus={application.status}
+                      initialPartner={application.partner_name}
+                      locale={locale}
+                    />
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </Card>
       </div>
     </div>
   );

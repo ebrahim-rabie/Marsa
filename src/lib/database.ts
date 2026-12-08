@@ -18,6 +18,7 @@ import type {
   Dispute,
   Payment,
   CustomsStatus,
+  TradeCreditApplication,
   Json,
 } from '@/types/database';
 
@@ -818,6 +819,11 @@ export interface AdminDashboardData {
     buyerName: string;
     proofStorageRef: string | null;
   }>;
+  creditApplications: Array<{
+    application: TradeCreditApplication;
+    applicantName: string;
+    companyName: string;
+  }>;
 }
 
 export async function getAdminDashboardData(): Promise<AdminDashboardData> {
@@ -833,6 +839,7 @@ export async function getAdminDashboardData(): Promise<AdminDashboardData> {
     incomingRfqs: [],
     suppliersQueue: [],
     pendingPayments: [],
+    creditApplications: [],
   };
   if (!hasPublicSupabaseEnv()) return empty;
 
@@ -844,6 +851,7 @@ export async function getAdminDashboardData(): Promise<AdminDashboardData> {
       { data: disputes },
       { data: allSuppliers },
       { data: pendingPaymentsRaw },
+      { data: creditAppsRaw },
     ] = await Promise.all([
       supabase.from('orders').select('*').order('created_at', { ascending: false }).limit(50),
       supabase
@@ -869,6 +877,11 @@ export async function getAdminDashboardData(): Promise<AdminDashboardData> {
         .eq('status', 'pending')
         .order('created_at', { ascending: false })
         .limit(20),
+      supabase
+        .from('trade_credit_applications')
+        .select('*')
+        .order('created_at', { ascending: false })
+        .limit(20),
     ]);
 
     const orderList = orders || [];
@@ -876,6 +889,7 @@ export async function getAdminDashboardData(): Promise<AdminDashboardData> {
     const disputeList = disputes || [];
     const queueSuppliers = allSuppliers || [];
     const pendingPaymentList = pendingPaymentsRaw || [];
+    const creditAppList = creditAppsRaw || [];
 
     const pendingPaymentOrderIds = Array.from(
       new Set(pendingPaymentList.map((p) => p.order_id))
@@ -901,7 +915,12 @@ export async function getAdminDashboardData(): Promise<AdminDashboardData> {
         ...queueSuppliers.map((s) => s.id),
       ])
     );
-    const buyerIds = Array.from(new Set(orderList.map((o) => o.buyer_id)));
+    const buyerIds = Array.from(
+      new Set([
+        ...orderList.map((o) => o.buyer_id),
+        ...creditAppList.map((a) => a.applicant_id),
+      ])
+    );
 
     const supplierMap = new Map<string, Supplier>();
     const companyMap = new Map<string, Company>();
@@ -1007,6 +1026,67 @@ export async function getAdminDashboardData(): Promise<AdminDashboardData> {
           proofStorageRef: proofDocByOrderId.get(payment.order_id) ?? null,
         };
       }),
+      creditApplications: creditAppList.map((application) => {
+        const applicant = userMap.get(application.applicant_id);
+        const comp = application.company_id
+          ? companyMap.get(application.company_id)
+          : undefined;
+        return {
+          application,
+          applicantName: applicant?.full_name || applicant?.email || 'Buyer',
+          companyName: comp?.name || application.commercial_reg_ref || 'Registered Buyer',
+        };
+      }),
+    };
+  } catch {
+    return empty;
+  }
+}
+
+export interface BuyerTradeCreditData {
+  completedDealsCount: number;
+  activeOrders: Order[];
+  applications: TradeCreditApplication[];
+  company: Company | null;
+}
+
+export async function getBuyerTradeCreditData(
+  userId: string
+): Promise<BuyerTradeCreditData> {
+  const empty: BuyerTradeCreditData = {
+    completedDealsCount: 0,
+    activeOrders: [],
+    applications: [],
+    company: null,
+  };
+  if (!hasPublicSupabaseEnv() || !isValidUuid(userId)) return empty;
+
+  try {
+    const supabase = await createServerSupabaseClient();
+    const profile = await getUserProfile(userId);
+
+    const [{ data: orders }, { data: applications }, { data: company }] = await Promise.all([
+      supabase
+        .from('orders')
+        .select('*')
+        .eq('buyer_id', userId)
+        .order('created_at', { ascending: false }),
+      supabase
+        .from('trade_credit_applications')
+        .select('*')
+        .eq('applicant_id', userId)
+        .order('created_at', { ascending: false }),
+      profile?.company_id
+        ? supabase.from('companies').select('*').eq('id', profile.company_id).maybeSingle()
+        : Promise.resolve({ data: null }),
+    ]);
+
+    const orderList = orders || [];
+    return {
+      completedDealsCount: orderList.filter((o) => o.status === 'completed').length,
+      activeOrders: orderList.filter((o) => o.status === 'active'),
+      applications: applications || [],
+      company: company ?? null,
     };
   } catch {
     return empty;
@@ -1162,4 +1242,212 @@ export async function pingSupabaseKeepalive(): Promise<{
   }
 
   return { success: true, rowsChecked: data?.length ?? 0 };
+}
+
+// ==========================================
+// 11. Executive Trade & Corridor Analytics
+// ==========================================
+
+export interface TradeAnalyticsData {
+  corridorSplit: {
+    eg: { gmv: number; deals: number; avgDeal: number };
+    cn: { gmv: number; deals: number; avgDeal: number };
+  };
+  funnel: {
+    rfqs: number;
+    quotedRfqs: number;
+    orders: number;
+    completedOrders: number;
+  };
+  monthlyTrend: Array<{
+    month: string;
+    gmv: number;
+    commission: number;
+    orders: number;
+  }>;
+  categoryBreakdown: Array<{
+    category: string;
+    count: number;
+  }>;
+  qcStats: {
+    totalInspections: number;
+    passRatePercent: number;
+    avgDefectRatePercent: number;
+  };
+  topSuppliers: Array<{
+    id: string;
+    companyName: string;
+    country: string;
+    verificationLevel: number;
+    totalDeals: number;
+    avgRating: number;
+  }>;
+}
+
+export async function getTradeAnalyticsData(): Promise<TradeAnalyticsData> {
+  const now = new Date();
+  const emptyMonths = Array.from({ length: 6 }, (_, i) => {
+    const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - (5 - i), 1));
+    return {
+      month: `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`,
+      gmv: 0,
+      commission: 0,
+      orders: 0,
+    };
+  });
+
+  const empty: TradeAnalyticsData = {
+    corridorSplit: {
+      eg: { gmv: 0, deals: 0, avgDeal: 0 },
+      cn: { gmv: 0, deals: 0, avgDeal: 0 },
+    },
+    funnel: { rfqs: 0, quotedRfqs: 0, orders: 0, completedOrders: 0 },
+    monthlyTrend: emptyMonths,
+    categoryBreakdown: [],
+    qcStats: { totalInspections: 0, passRatePercent: 0, avgDefectRatePercent: 0 },
+    topSuppliers: [],
+  };
+
+  if (!hasPublicSupabaseEnv()) return empty;
+
+  try {
+    const supabase = await createServerSupabaseClient();
+    const [
+      { data: orders },
+      { data: rfqs },
+      { data: quotes },
+      { data: inspections },
+      { data: suppliers },
+      { data: companies },
+    ] = await Promise.all([
+      supabase.from('orders').select('*').limit(500),
+      supabase.from('buy_requests').select('*').limit(500),
+      supabase.from('quotes').select('id, buy_request_id').limit(1000),
+      supabase.from('inspection_reports').select('*').limit(500),
+      supabase
+        .from('suppliers')
+        .select('*')
+        .eq('active', true)
+        .order('total_deals', { ascending: false })
+        .order('avg_rating', { ascending: false })
+        .limit(50),
+      supabase.from('companies').select('id, name, country').limit(500),
+    ]);
+
+    const orderList = orders || [];
+    const rfqList = rfqs || [];
+    const quoteList = quotes || [];
+    const inspectionList = inspections || [];
+    const supplierList = suppliers || [];
+    const companyMap = new Map<string, { id: string; name: string; country: string | null }>(
+      (companies || []).map((c) => [c.id, c])
+    );
+    const supplierMap = new Map<string, Supplier>(supplierList.map((s) => [s.id, s]));
+
+    // 1. Corridor Split & Monthly Trend
+    let egGmv = 0;
+    let egDeals = 0;
+    let cnGmv = 0;
+    let cnDeals = 0;
+    const monthBucketMap = new Map(emptyMonths.map((m) => [m.month, { ...m }]));
+
+    for (const o of orderList) {
+      if (o.status === 'cancelled') continue;
+      const val = Number(o.total_value || 0);
+      const comm = Number(o.commission_amount || 0);
+      const sup = supplierMap.get(o.supplier_id);
+      const comp = sup ? companyMap.get(sup.company_id) : undefined;
+      if (comp?.country === 'EG') {
+        egGmv += val;
+        egDeals += 1;
+      } else {
+        cnGmv += val;
+        cnDeals += 1;
+      }
+
+      const monthKey = (o.created_at || '').slice(0, 7);
+      const bucket = monthBucketMap.get(monthKey);
+      if (bucket) {
+        bucket.gmv += val;
+        bucket.commission += comm;
+        bucket.orders += 1;
+      }
+    }
+
+    // 2. Conversion Funnel
+    const quotedRfqIds = new Set(quoteList.map((q) => q.buy_request_id));
+    const funnel = {
+      rfqs: rfqList.length,
+      quotedRfqs: quotedRfqIds.size,
+      orders: orderList.filter((o) => o.status !== 'cancelled').length,
+      completedOrders: orderList.filter((o) => o.status === 'completed').length,
+    };
+
+    // 3. Category Breakdown
+    const catCounts = new Map<string, number>();
+    for (const r of rfqList) {
+      const cat = r.category || 'other';
+      catCounts.set(cat, (catCounts.get(cat) || 0) + 1);
+    }
+    const categoryBreakdown = Array.from(catCounts.entries())
+      .map(([category, count]) => ({ category, count }))
+      .sort((a, b) => b.count - a.count);
+
+    // 4. Pre-Shipment QC Stats
+    const totalInspections = inspectionList.length;
+    const passedCount = inspectionList.filter((i) => i.result === 'passed').length;
+    let totalUnits = 0;
+    let totalDefective = 0;
+    for (const i of inspectionList) {
+      totalUnits += Number(i.total_units || 0);
+      totalDefective += Number(i.defective_units || 0);
+    }
+
+    const qcStats = {
+      totalInspections,
+      passRatePercent:
+        totalInspections > 0 ? Math.round((passedCount / totalInspections) * 1000) / 10 : 0,
+      avgDefectRatePercent:
+        totalUnits > 0 ? Math.round((totalDefective / totalUnits) * 10000) / 100 : 0,
+    };
+
+    // 5. Top Verified Suppliers
+    const topSuppliers = supplierList.slice(0, 6).map((s) => {
+      const comp = companyMap.get(s.company_id);
+      return {
+        id: s.id,
+        companyName: comp?.name || 'Verified Factory',
+        country: comp?.country || 'CN',
+        verificationLevel: s.verification_level,
+        totalDeals: s.total_deals || 0,
+        avgRating: Number(s.avg_rating || 0),
+      };
+    });
+
+    return {
+      corridorSplit: {
+        eg: {
+          gmv: Math.round(egGmv),
+          deals: egDeals,
+          avgDeal: egDeals > 0 ? Math.round(egGmv / egDeals) : 0,
+        },
+        cn: {
+          gmv: Math.round(cnGmv),
+          deals: cnDeals,
+          avgDeal: cnDeals > 0 ? Math.round(cnGmv / cnDeals) : 0,
+        },
+      },
+      funnel,
+      monthlyTrend: Array.from(monthBucketMap.values()).map((m) => ({
+        ...m,
+        gmv: Math.round(m.gmv),
+        commission: Math.round(m.commission),
+      })),
+      categoryBreakdown,
+      qcStats,
+      topSuppliers,
+    };
+  } catch {
+    return empty;
+  }
 }

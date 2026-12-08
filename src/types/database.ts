@@ -37,6 +37,16 @@ export type PaymentType =
   | 'inspection_fee'
   | 'refund';
 export type PaymentStatus = 'pending' | 'completed' | 'failed' | 'refunded';
+export type TradeCreditFacilityType =
+  | 'form4_working_capital'
+  | 'lc_financing'
+  | 'deferred_balance';
+export type TradeCreditStatus =
+  | 'submitted'
+  | 'under_review'
+  | 'pre_approved'
+  | 'partner_referred'
+  | 'declined';
 export type DocumentType =
   | 'contract'
   | 'invoice'
@@ -853,6 +863,67 @@ export interface Database {
         };
         Relationships: [];
       };
+
+      trade_credit_applications: {
+        Row: {
+          id: string;
+          applicant_id: string;
+          company_id: string | null;
+          order_id: string | null;
+          facility_type: TradeCreditFacilityType;
+          requested_amount: number;
+          currency: string;
+          tenor_days: number;
+          annual_revenue_band: string | null;
+          commercial_reg_ref: string | null;
+          supporting_doc_refs: string[];
+          status: TradeCreditStatus;
+          partner_name: string | null;
+          reviewer_notes: string | null;
+          reviewed_by: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          applicant_id: string;
+          company_id?: string | null;
+          order_id?: string | null;
+          facility_type: TradeCreditFacilityType;
+          requested_amount: number;
+          currency?: string;
+          tenor_days?: number;
+          annual_revenue_band?: string | null;
+          commercial_reg_ref?: string | null;
+          supporting_doc_refs?: string[];
+          status?: TradeCreditStatus;
+          partner_name?: string | null;
+          reviewer_notes?: string | null;
+          reviewed_by?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          applicant_id?: string;
+          company_id?: string | null;
+          order_id?: string | null;
+          facility_type?: TradeCreditFacilityType;
+          requested_amount?: number;
+          currency?: string;
+          tenor_days?: number;
+          annual_revenue_band?: string | null;
+          commercial_reg_ref?: string | null;
+          supporting_doc_refs?: string[];
+          status?: TradeCreditStatus;
+          partner_name?: string | null;
+          reviewer_notes?: string | null;
+          reviewed_by?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
     };
     Views: Record<string, never>;
     Functions: {
@@ -905,3 +976,5 @@ export type Dispute = Database['public']['Tables']['disputes']['Row'];
 export type Document = Database['public']['Tables']['documents']['Row'];
 export type Payment = Database['public']['Tables']['payments']['Row'];
 export type Notification = Database['public']['Tables']['notifications']['Row'];
+export type TradeCreditApplication =
+  Database['public']['Tables']['trade_credit_applications']['Row'];

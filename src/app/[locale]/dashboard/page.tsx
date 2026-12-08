@@ -58,7 +58,12 @@ export default async function DashboardPage({
               : 'Track buy requests, compare quotes, and monitor active deal stages'}
           </p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 flex-wrap">
+          <Link href={`/${locale}/dashboard/finance`}>
+            <Button variant="secondary" size="md">
+              {isAr ? 'التمويل التجاري' : 'Trade Finance'}
+            </Button>
+          </Link>
           <Link href={`/${locale}/request/new`}>
             <Button variant="signal" size="md">
               {isAr ? '+ طلب شراء جديد' : '+ New Buy Request'}
