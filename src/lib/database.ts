@@ -7,10 +7,8 @@ import type {
   Company,
   Supplier,
   BuyRequest,
-  Quote,
+  BuyRequestStatus,
   Order,
-  OrderStage,
-  InspectionReport,
   OrderMessage,
   Review,
   Dispute,
@@ -109,14 +107,14 @@ export async function createBuyRequestRecord(
 
 export async function getBuyRequests(options?: {
   buyerId?: string;
-  status?: string;
+  status?: BuyRequestStatus;
   limit?: number;
 }): Promise<BuyRequest[]> {
   const supabase = await createServerSupabaseClient();
   let query = supabase.from('buy_requests').select('*');
 
   if (options?.buyerId) query = query.eq('buyer_id', options.buyerId);
-  if (options?.status) query = query.eq('status', options.status as any);
+  if (options?.status) query = query.eq('status', options.status);
   if (options?.limit) query = query.limit(options.limit);
 
   const { data, error } = await query;
@@ -181,6 +179,22 @@ export async function getSupplierById(id: string): Promise<Supplier | null> {
 export async function getOrderByNumber(orderNumber: string): Promise<Order | null> {
   const supabase = await createServerSupabaseClient();
   const { data, error } = await supabase
+    .from('orders')
+    .select('*')
+    .eq('order_number', orderNumber)
+    .single();
+
+  if (error || !data) return null;
+  return data;
+}
+
+/**
+ * Privileged order lookup for server-to-server webhooks (e.g. Paymob) where no
+ * browser session cookie is present. Caller MUST verify cryptographic webhook auth first.
+ */
+export async function getOrderByNumberAdmin(orderNumber: string): Promise<Order | null> {
+  const adminClient = createSupabaseAdminClient();
+  const { data, error } = await adminClient
     .from('orders')
     .select('*')
     .eq('order_number', orderNumber)
@@ -257,6 +271,18 @@ export async function updateOrderCustomsInfo(
 // ==========================================
 // 5. Payments Repository
 // ==========================================
+
+export async function getPaymentByReferenceAdmin(reference: string): Promise<Payment | null> {
+  const adminClient = createSupabaseAdminClient();
+  const { data, error } = await adminClient
+    .from('payments')
+    .select('*')
+    .eq('reference', reference)
+    .maybeSingle();
+
+  if (error || !data) return null;
+  return data;
+}
 
 export async function recordPaymentTransaction(
   payment: Database['public']['Tables']['payments']['Insert']

@@ -1,37 +1,107 @@
 import { NextResponse } from 'next/server';
 import { createPaymobIntention } from '@/lib/paymob';
+import { createServerSupabaseClient, getOrderByNumber } from '@/lib/database';
+import { convertCurrency, type CurrencyCode } from '@/lib/currency';
+import { isDemoModeEnabledServer } from '@/lib/config';
+
+const SUPPORTED_CURRENCIES = new Set<CurrencyCode>(['USD', 'EGP', 'CNY']);
 
 export async function POST(request: Request) {
   try {
     const body = await request.json();
-    const { orderNumber, amountEgp, customer } = body;
+    const { orderNumber, customer, locale } = body as {
+      orderNumber?: string;
+      customer?: { firstName?: string; lastName?: string; email?: string; phone?: string };
+      locale?: 'ar' | 'en';
+    };
 
-    if (!orderNumber || !amountEgp || !customer?.phone) {
+    if (!orderNumber || !customer?.phone) {
       return NextResponse.json(
-        { error: 'Missing required fields: orderNumber, amountEgp, customer.phone' },
+        { error: 'Missing required fields: orderNumber, customer.phone' },
         { status: 400 }
       );
     }
 
-    // In local sandbox / demo mode without live Paymob credentials:
+    const safeLocale = locale === 'en' ? 'en' : 'ar';
+
+    // Require an authenticated Supabase session
+    const supabase = await createServerSupabaseClient();
+    const {
+      data: { user },
+      error: authError,
+    } = await supabase.auth.getUser();
+
+    if (authError || !user) {
+      return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
+    }
+
+    // Fetch authoritative order and verify buyer ownership
+    const order = await getOrderByNumber(orderNumber);
+    if (!order) {
+      return NextResponse.json({ error: 'Order not found' }, { status: 404 });
+    }
+
+    if (order.buyer_id !== user.id) {
+      return NextResponse.json(
+        { error: 'Forbidden: You are not authorized to pay for this order' },
+        { status: 403 }
+      );
+    }
+
+    if (order.deposit_paid) {
+      return NextResponse.json(
+        { error: 'Deposit for this order has already been paid' },
+        { status: 409 }
+      );
+    }
+
+    // Derive authoritative EGP deposit amount strictly from the database order record
+    const rawDeposit =
+      order.deposit_amount !== null && order.deposit_amount > 0
+        ? Number(order.deposit_amount)
+        : Number((Number(order.total_value) * 0.3).toFixed(2));
+
+    const orderCurrency: CurrencyCode = SUPPORTED_CURRENCIES.has(order.currency as CurrencyCode)
+      ? (order.currency as CurrencyCode)
+      : 'USD';
+
+    const authoritativeAmountEgp = convertCurrency(rawDeposit, orderCurrency, 'EGP');
+
+    if (authoritativeAmountEgp <= 0) {
+      return NextResponse.json({ error: 'Invalid order deposit amount' }, { status: 400 });
+    }
+
     if (!process.env.PAYMOB_SECRET_KEY) {
-      return NextResponse.json({
-        mock: true,
-        message: 'Paymob credentials not configured in sandbox. Simulated checkout successful.',
-        checkoutUrl: `/ar/dashboard/orders/${orderNumber}?payment=simulated_success`,
-      });
+      if (isDemoModeEnabledServer()) {
+        return NextResponse.json({
+          mock: true,
+          message: 'Paymob credentials not configured in local demo mode. Simulated checkout.',
+          checkoutUrl: `/${safeLocale}/dashboard/orders/${orderNumber}?payment=simulated_success`,
+        });
+      }
+      return NextResponse.json(
+        { error: 'Payment gateway is not configured in this environment' },
+        { status: 503 }
+      );
     }
 
     const intention = await createPaymobIntention({
-      amountEgp,
+      amountEgp: authoritativeAmountEgp,
       orderNumber,
-      customer,
+      locale: safeLocale,
+      customer: {
+        firstName: customer.firstName || 'Buyer',
+        lastName: customer.lastName || 'Marsa',
+        email: customer.email || user.email || 'support@marsa.trade',
+        phone: customer.phone,
+      },
     });
 
     return NextResponse.json({
       success: true,
       clientSecret: intention.client_secret,
       id: intention.id,
+      amountEgp: authoritativeAmountEgp,
       checkoutUrl: `https://accept.paymob.com/unifiedcheckout/?publicKey=${process.env.NEXT_PUBLIC_PAYMOB_PUBLIC_KEY || ''}&clientSecret=${intention.client_secret}`,
     });
   } catch (error: unknown) {

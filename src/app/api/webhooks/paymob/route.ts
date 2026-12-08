@@ -1,54 +1,80 @@
 import { NextResponse } from 'next/server';
-import { verifyPaymobHmac } from '@/lib/paymob';
-import { updateOrderPaymentState, recordPaymentTransaction, getOrderByNumber } from '@/lib/database';
+import { verifyPaymobHmac, type PaymobTransactionPayload } from '@/lib/paymob';
+import {
+  updateOrderPaymentState,
+  recordPaymentTransaction,
+  getOrderByNumberAdmin,
+  getPaymentByReferenceAdmin,
+} from '@/lib/database';
 
 export async function POST(request: Request) {
   try {
     const searchParams = new URL(request.url).searchParams;
     const receivedHmac = searchParams.get('hmac') || '';
 
-    const body = await request.json();
+    const body = (await request.json()) as { obj?: PaymobTransactionPayload };
     const transaction = body.obj;
 
     if (!transaction) {
       return NextResponse.json({ error: 'Invalid callback payload' }, { status: 400 });
     }
 
-    // Verify HMAC-SHA512
+    // Fail-closed, constant-time HMAC-SHA512 verification
     const isValid = verifyPaymobHmac(transaction, receivedHmac);
     if (!isValid) {
       console.error('Invalid Paymob HMAC signature received');
       return NextResponse.json({ error: 'HMAC verification failed' }, { status: 401 });
     }
 
-    const isSuccess = transaction.success === true;
+    const isSuccess = transaction.success === true || transaction.success === 'true';
     const orderNumber = transaction.order?.merchant_order_id || transaction.special_reference;
-    const amountCents = transaction.amount_cents;
-    const amountEgp = amountCents ? amountCents / 100 : 0;
-    const transactionId = String(transaction.id);
+    const amountCents = Number(transaction.amount_cents || 0);
+    const amountEgp = amountCents > 0 ? amountCents / 100 : 0;
+    const transactionId = transaction.id ? String(transaction.id) : '';
 
-    console.log(`Paymob callback for Order: ${orderNumber}, Success: ${isSuccess}, Amount: ${amountEgp} EGP`);
+    if (
+      isSuccess &&
+      orderNumber &&
+      transactionId &&
+      process.env.NEXT_PUBLIC_SUPABASE_URL &&
+      process.env.SUPABASE_SERVICE_ROLE_KEY
+    ) {
+      // 1. Idempotency check — ignore duplicate webhook deliveries for the same Paymob transaction
+      const existingPayment = await getPaymentByReferenceAdmin(transactionId);
+      if (existingPayment) {
+        return NextResponse.json({ status: 'already_processed', verified: true });
+      }
 
-    if (isSuccess && orderNumber && process.env.NEXT_PUBLIC_SUPABASE_URL) {
-      // 1. Advance order stage to 4 (In production) & mark deposit as paid
-      await updateOrderPaymentState(orderNumber, {
-        depositPaid: true,
-        stage: 4,
-      });
-
-      // 2. Lookup order ID to link payment record
-      const order = await getOrderByNumber(orderNumber);
+      // 2. Fetch authoritative order via service-role client (server-to-server webhook has no cookies)
+      const order = await getOrderByNumberAdmin(orderNumber);
+      if (!order) {
+        console.error(`Paymob webhook referenced unknown order: ${orderNumber}`);
+        return NextResponse.json({ error: 'Order not found' }, { status: 404 });
+      }
 
       // 3. Record completed payment transaction
-      await recordPaymentTransaction({
-        order_id: order?.id || '00000000-0000-0000-0000-000000000000',
-        amount: amountEgp,
+      const recorded = await recordPaymentTransaction({
+        order_id: order.id,
+        amount: amountEgp > 0 ? amountEgp : order.deposit_amount || order.total_value * 0.3,
         currency: 'EGP',
         type: 'deposit',
         status: 'completed',
         method: transaction.source_data?.type || 'card',
         reference: transactionId,
         paid_at: new Date().toISOString(),
+      });
+
+      if (!recorded) {
+        return NextResponse.json(
+          { error: 'Failed to persist payment transaction' },
+          { status: 500 }
+        );
+      }
+
+      // 4. Advance order stage to at least 4 (Deposit & Production) & mark deposit as paid
+      await updateOrderPaymentState(orderNumber, {
+        depositPaid: true,
+        stage: Math.max(order.current_stage, 4),
       });
     }
 
