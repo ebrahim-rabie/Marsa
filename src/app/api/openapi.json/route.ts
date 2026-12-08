@@ -33,6 +33,14 @@ export async function GET() {
         description: 'Paymob Egypt Intention API, card/wallet checkout, and HMAC-verified webhooks.',
       },
       {
+        name: 'Storage & Documents',
+        description: 'Private Supabase Storage file uploads and signed URL generation.',
+      },
+      {
+        name: 'Notifications',
+        description: 'In-app bilingual notification feed and read-state management.',
+      },
+      {
         name: 'Maintenance & Cron',
         description: 'Background cron maintenance and database keepalive tasks.',
       },
@@ -157,6 +165,51 @@ export async function GET() {
                 },
               },
             },
+          },
+        },
+      },
+      '/api/storage/upload': {
+        post: {
+          tags: ['Storage & Documents'],
+          summary: 'Upload File to Private Supabase Storage Bucket',
+          description:
+            'Validates MIME type, file size, and bucket access policy, uploads to private Supabase Storage, and optionally indexes a record in the documents table.',
+          operationId: 'storageUpload',
+          responses: {
+            '200': { description: 'File uploaded and storageRef returned.' },
+            '400': { description: 'Invalid bucket, MIME type, or file size.' },
+            '401': { description: 'Authentication required for non-guest buckets.' },
+          },
+        },
+      },
+      '/api/storage/signed-url': {
+        get: {
+          tags: ['Storage & Documents'],
+          summary: 'Generate 15-Minute Signed Download URL',
+          operationId: 'storageSignedUrl',
+          responses: {
+            '200': { description: 'Signed URL generated.' },
+            '401': { description: 'Authentication required.' },
+            '403': { description: 'Forbidden.' },
+          },
+        },
+      },
+      '/api/notifications': {
+        get: {
+          tags: ['Notifications'],
+          summary: 'Fetch Authenticated User Notifications',
+          operationId: 'getNotifications',
+          responses: {
+            '200': { description: 'List of notifications and unread count.' },
+          },
+        },
+        patch: {
+          tags: ['Notifications'],
+          summary: 'Mark Notification(s) as Read',
+          operationId: 'markNotificationsRead',
+          responses: {
+            '200': { description: 'Notification read state updated.' },
+            '401': { description: 'Authentication required.' },
           },
         },
       },

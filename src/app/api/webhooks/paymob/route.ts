@@ -6,6 +6,7 @@ import {
   getOrderByNumberAdmin,
   getPaymentByReferenceAdmin,
 } from '@/lib/database';
+import { dispatchNotification, notifyAdmins } from '@/lib/notifications';
 
 export async function POST(request: Request) {
   try {
@@ -76,6 +77,27 @@ export async function POST(request: Request) {
         depositPaid: true,
         stage: Math.max(order.current_stage, 4),
       });
+
+      // 5. Notify buyer & admins of verified escrow deposit
+      await Promise.allSettled([
+        dispatchNotification({
+          userId: order.buyer_id,
+          type: 'deposit_confirmed',
+          title: `Escrow Deposit Confirmed (${orderNumber})`,
+          titleAr: `تم تأكيد إيداع الضمان المشروط (${orderNumber})`,
+          body: `Your deposit of EGP ${amountEgp.toLocaleString()} has been verified and the order advanced to production.`,
+          bodyAr: `تم تأكيد سداد مبلغ ${amountEgp.toLocaleString()} ج.م وانتقل الأوردر لمرحلة التصنيع.`,
+          link: `/ar/dashboard/orders/${orderNumber}`,
+        }),
+        notifyAdmins({
+          type: 'deposit_confirmed',
+          title: `Paymob Deposit Confirmed: ${orderNumber}`,
+          titleAr: `تأكيد دفعة Paymob للأوردر ${orderNumber}`,
+          body: `Transaction ${transactionId} verified for EGP ${amountEgp.toLocaleString()}.`,
+          bodyAr: `تم توثيق معاملة الدفع رقم ${transactionId} بمبلغ ${amountEgp.toLocaleString()} ج.م.`,
+          link: `/ar/admin`,
+        }),
+      ]);
     }
 
     return NextResponse.json({ status: 'received', verified: true });

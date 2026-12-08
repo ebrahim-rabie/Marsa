@@ -6,6 +6,7 @@ import { useTranslations } from 'next-intl';
 import { useParams, usePathname } from 'next/navigation';
 
 import { RoleSwitcher } from './role-switcher';
+import { NotificationBell } from './notification-bell';
 import { arePortalsEnabled, isDemoModeEnabledClient } from '@/lib/config';
 
 export function Nav() {
@@ -70,6 +71,7 @@ export function Nav() {
           {/* Right Actions & Language Switcher */}
           <div className="hidden sm:flex items-center gap-3">
             {showDemoSwitcher && <RoleSwitcher locale={locale} />}
+            <NotificationBell locale={locale} />
 
             <Link
               href={switchLangUrl}

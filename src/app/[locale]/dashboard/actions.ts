@@ -13,6 +13,7 @@ import {
   type OrderMessage,
 } from '@/lib/database';
 import { translateTradeMessage } from '@/lib/translation';
+import { notifyAdmins } from '@/lib/notifications';
 import type { LanguageCode } from '@/types/chat';
 
 export interface ActionResponse<T = undefined> {
@@ -180,6 +181,7 @@ export async function createDisputeAction(input: {
   orderNumber: string;
   type: DisputeType;
   description: string;
+  evidenceUrls?: string[];
   locale?: string;
 }): Promise<ActionResponse<{ disputeId: string }>> {
   const locale = input.locale === 'en' ? 'en' : 'ar';
@@ -223,6 +225,7 @@ export async function createDisputeAction(input: {
         raised_by: auth.userId,
         type: input.type,
         description,
+        evidence_urls: input.evidenceUrls?.length ? input.evidenceUrls : [],
         status: 'open',
       })
       .select('id')
@@ -243,6 +246,15 @@ export async function createDisputeAction(input: {
       .from('orders')
       .update({ status: 'disputed', updated_at: new Date().toISOString() })
       .eq('id', order.id);
+
+    await notifyAdmins({
+      type: 'dispute_opened',
+      title: `Dispute Opened on ${orderNumber} (${input.type})`,
+      titleAr: `فتح نزاع جديد على الأوردر ${orderNumber}`,
+      body: description.slice(0, 240),
+      bodyAr: description.slice(0, 240),
+      link: `/${locale}/admin`,
+    });
 
     revalidatePath(`/${locale}/dashboard`);
     revalidatePath(`/${locale}/dashboard/orders/${orderNumber}`);

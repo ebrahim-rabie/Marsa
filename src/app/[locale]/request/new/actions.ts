@@ -5,6 +5,7 @@ import {
   createServerSupabaseClient,
   type SupplierPreference,
 } from '@/lib/database';
+import { dispatchNotification, notifyAdmins } from '@/lib/notifications';
 
 export interface BuyRequestFormData {
   productName: string;
@@ -23,6 +24,7 @@ export interface BuyRequestFormData {
   phone: string;
   email: string;
   source?: string;
+  attachments?: string[];
   locale?: string;
 }
 
@@ -126,6 +128,7 @@ export async function insertBuyRequest(formData: BuyRequestFormData) {
       supplier_pref: supplierPref,
       delivery_date: formData.deliveryDate || null,
       notes: formData.notes?.trim() || null,
+      attachments: formData.attachments?.length ? formData.attachments : [],
       source: formData.source?.trim() || null,
       status: 'pending',
     });
@@ -140,6 +143,33 @@ export async function insertBuyRequest(formData: BuyRequestFormData) {
             : 'Failed to submit buy request. Please try again or contact us on WhatsApp.'),
       };
     }
+
+    // Dispatch admin & buyer confirmation notifications (non-blocking)
+    const rfqCode = result.requestNumber || 'RFQ';
+    await Promise.allSettled([
+      notifyAdmins({
+        type: 'new_rfq',
+        title: `New Buy Request ${rfqCode}: ${productName}`,
+        titleAr: `طلب شراء جديد ${rfqCode}: ${productName}`,
+        body: `${companyName} (${fullName}, ${phone}) requested ${Math.round(quantity)} ${formData.unit || 'units'} [${category}].`,
+        bodyAr: `أرسلت ${companyName} (${fullName} - ${phone}) طلب شراء بكمية ${Math.round(quantity)} ${formData.unit || 'وحدة'} في قسم ${category}.`,
+        link: `/${isAr ? 'ar' : 'en'}/admin`,
+      }),
+      ...(email
+        ? [
+            dispatchNotification({
+              userId: buyerId,
+              type: 'rfq_received',
+              title: `Buy Request ${rfqCode} Received`,
+              titleAr: `تم استلام طلب الشراء ${rfqCode}`,
+              body: `We received your request for ${productName}. Our sourcing team will follow up within 24 hours.`,
+              bodyAr: `استلمنا طلبك لمنتج ${productName}. سيتواصل معك فريق مرسى خلال 24 ساعة بأفضل عروض المصانع الموثّقة.`,
+              link: `/${isAr ? 'ar' : 'en'}/dashboard`,
+              email,
+            }),
+          ]
+        : []),
+    ]);
 
     return { success: true, requestNumber: result.requestNumber };
   } catch (error) {
