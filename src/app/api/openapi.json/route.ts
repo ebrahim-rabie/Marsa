@@ -45,6 +45,10 @@ export async function GET() {
         description: 'Background cron maintenance and database keepalive tasks.',
       },
       {
+        name: 'Trade Intelligence & Exports',
+        description: 'Live FX rates and admin-authenticated CSV reporting exports.',
+      },
+      {
         name: 'Metadata & PWA',
         description: 'App manifest, dynamic icons, and crawler discovery routes.',
       },
@@ -293,6 +297,42 @@ export async function GET() {
                 },
               },
             },
+          },
+        },
+      },
+      '/api/fx': {
+        get: {
+          tags: ['Trade Intelligence & Exports'],
+          summary: 'Live Indicative USD/EGP/CNY Exchange Rates',
+          description:
+            'Returns cached (6h) USD/EGP/CNY benchmark exchange rates for landed-cost calculations, with automatic fallback when offline.',
+          operationId: 'getFxRates',
+          responses: {
+            '200': {
+              description: 'Current FX rate payload.',
+            },
+          },
+        },
+      },
+      '/api/admin/export': {
+        get: {
+          tags: ['Trade Intelligence & Exports'],
+          summary: 'Admin CSV Export (Orders, RFQs, or Payments)',
+          description:
+            'Streams an RFC-4180 UTF-8 BOM CSV export with formula-injection protection. Requires authenticated admin role.',
+          operationId: 'adminCsvExport',
+          parameters: [
+            {
+              name: 'entity',
+              in: 'query',
+              required: false,
+              schema: { type: 'string', enum: ['orders', 'rfqs', 'payments'] },
+            },
+          ],
+          responses: {
+            '200': { description: 'CSV file attachment.' },
+            '401': { description: 'Authentication required.' },
+            '403': { description: 'Admin privileges required.' },
           },
         },
       },
