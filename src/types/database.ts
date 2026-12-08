@@ -856,6 +856,10 @@ export interface Database {
     };
     Views: Record<string, never>;
     Functions: {
+      accept_quote: {
+        Args: { p_quote_id: string };
+        Returns: { order_id: string; order_number: string }[];
+      };
       get_user_company_id: {
         Args: Record<PropertyKey, never>;
         Returns: string;
