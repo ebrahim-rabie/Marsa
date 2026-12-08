@@ -1,41 +1,70 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useTransition } from 'react';
 import { Modal } from '@/components/ui/modal';
 import { Button } from '@/components/ui/button';
+import { useToast } from '@/components/ui/toast';
 import { CheckCircle2, ShieldAlert } from 'lucide-react';
+import { resolveDisputeAction } from '@/app/[locale]/admin/actions';
 
 interface ResolveDisputeDialogProps {
+  disputeId: string;
+  orderUuid: string;
   orderId: string;
   reason: string;
+  frozenBalance?: number;
   isUrgent?: boolean;
   locale: string;
 }
 
 export function ResolveDisputeDialog({
+  disputeId,
+  orderUuid,
   orderId,
   reason,
+  frozenBalance = 0,
   isUrgent,
   locale,
 }: ResolveDisputeDialogProps) {
   const isAr = locale === 'ar';
+  const { toast } = useToast();
   const [isOpen, setIsOpen] = useState(false);
   const [isResolved, setIsResolved] = useState(false);
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [decision, setDecision] = useState<'refund_buyer' | 'release_supplier' | 'mediated_settlement'>('refund_buyer');
+  const [isPending, startTransition] = useTransition();
+  const [error, setError] = useState<string | null>(null);
+  const [decision, setDecision] = useState<
+    'refund_buyer' | 'release_supplier' | 'mediated_settlement'
+  >('refund_buyer');
   const [resolutionNotes, setResolutionNotes] = useState('');
 
   const handleResolve = (e: React.FormEvent) => {
     e.preventDefault();
-    setIsSubmitting(true);
-    setTimeout(() => {
-      setIsSubmitting(false);
-      setIsResolved(true);
-    }, 600);
+    setError(null);
+
+    startTransition(async () => {
+      const res = await resolveDisputeAction({
+        disputeId,
+        orderId: orderUuid,
+        decision,
+        notes: resolutionNotes,
+        locale,
+      });
+
+      if (res.success) {
+        setIsResolved(true);
+        toast({
+          variant: 'success',
+          title: isAr ? 'تم تنفيذ قرار التحكيم' : 'Arbitration Ruling Executed',
+        });
+      } else {
+        setError(res.error || (isAr ? 'تعذر تنفيذ القرار' : 'Failed to execute ruling'));
+      }
+    });
   };
 
   const handleClose = () => {
     setIsOpen(false);
+    setError(null);
     setTimeout(() => {
       setIsResolved(false);
     }, 300);
@@ -66,12 +95,14 @@ export function ResolveDisputeDialog({
           <div className="py-8 text-center space-y-4">
             <CheckCircle2 className="w-16 h-16 text-[#1B7A50] mx-auto animate-in zoom-in" />
             <h3 className="text-xl font-bold text-[#0F4C5C]">
-              {isAr ? 'تم تنفيذ قرار التحكيم وفك تجميد المستحقات' : 'Arbitration Ruling Executed!'}
+              {isAr
+                ? 'تم تنفيذ قرار التحكيم وفك تجميد المستحقات'
+                : 'Arbitration Ruling Executed!'}
             </h3>
             <p className="text-sm text-[#465A60] max-w-sm mx-auto">
               {isAr
-                ? 'تم إخطار طرفي الصفقة (المشتري والمصنع) بالقرار النهائي وتسوية الحساب المشروط وفقاً لبنود التحكيم المعتمدة.'
-                : 'Both buyer and manufacturer have been formally notified and the escrow balance adjusted accordingly.'}
+                ? 'تم تسجيل القرار النهائي وتحديث حالة الصفقة في قاعدة البيانات.'
+                : 'The final arbitration ruling has been recorded and the order state updated.'}
             </p>
             <div className="pt-2">
               <Button variant="primary" onClick={handleClose}>
@@ -81,15 +112,26 @@ export function ResolveDisputeDialog({
           </div>
         ) : (
           <form onSubmit={handleResolve} className="space-y-4 pt-2">
+            {error && (
+              <div
+                role="alert"
+                className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-[#B42318]"
+              >
+                {error}
+              </div>
+            )}
+
             <div className="bg-amber-50 border-s-4 border-amber-500 p-3 rounded-e-md text-xs text-amber-900">
               <p className="font-semibold flex items-center gap-1.5 mb-1">
                 <ShieldAlert className="w-4 h-4 text-amber-600 shrink-0" />
-                {isAr ? 'مستحقات مجمدة في الضمان المشروط: $31,500' : 'Frozen Escrow Funds: $31,500'}
+                {isAr
+                  ? `مستحقات مجمدة في الضمان المشروط: $${frozenBalance.toLocaleString()}`
+                  : `Frozen Escrow Funds: $${frozenBalance.toLocaleString()}`}
               </p>
               <p className="text-amber-800">
                 {isAr
-                  ? 'تم تعليق الإفراج عن الدفعة النهائية بناءً على شكوى عدم مطابقة فحص الجودة المسبق.'
-                  : 'Final disbursement frozen pending inspection defect audit review.'}
+                  ? 'تم تعليق الإفراج عن الدفعة النهائية لحين البت في النزاع.'
+                  : 'Final disbursement frozen pending arbitration ruling.'}
               </p>
             </div>
 
@@ -110,12 +152,14 @@ export function ResolveDisputeDialog({
                   />
                   <div>
                     <div className="text-xs font-bold text-[#0F4C5C]">
-                      {isAr ? 'إعادة كامل المبلغ للمشتري (Refund Buyer)' : 'Full Refund to Buyer'}
+                      {isAr
+                        ? 'إعادة كامل المبلغ للمشتري (Refund Buyer)'
+                        : 'Full Refund to Buyer'}
                     </div>
                     <div className="text-[11px] text-[#465A60]">
                       {isAr
-                        ? 'بناءً على تجاوز نسبة العيوب المسموح بها في تقرير فحص SGS.'
-                        : 'Defect rate exceeded contract tolerance per SGS audit.'}
+                        ? 'بناءً على تجاوز نسبة العيوب المسموح بها في تقرير الفحص.'
+                        : 'Defect rate exceeded contract tolerance per inspection audit.'}
                     </div>
                   </div>
                 </label>
@@ -131,7 +175,9 @@ export function ResolveDisputeDialog({
                   />
                   <div>
                     <div className="text-xs font-bold text-[#0F4C5C]">
-                      {isAr ? 'تسوية ودية بخصم 15% (Mediated Settlement)' : 'Mediated Settlement (15% Discount)'}
+                      {isAr
+                        ? 'تسوية ودية بخصم 15% (Mediated Settlement)'
+                        : 'Mediated Settlement (15% Discount)'}
                     </div>
                     <div className="text-[11px] text-[#465A60]">
                       {isAr
@@ -152,12 +198,14 @@ export function ResolveDisputeDialog({
                   />
                   <div>
                     <div className="text-xs font-bold text-[#0F4C5C]">
-                      {isAr ? 'رفض النزاع والإفراج عن المبلغ للمصنع' : 'Release Balance to Supplier'}
+                      {isAr
+                        ? 'رفض النزاع والإفراج عن المبلغ للمصنع'
+                        : 'Release Balance to Supplier'}
                     </div>
                     <div className="text-[11px] text-[#465A60]">
                       {isAr
                         ? 'التحقق من أن البضاعة مطابقة للعينة المعتمدة هندسياً.'
-                        : 'Goods verified to be compliant with signed golden master specs.'}
+                        : 'Goods verified compliant with signed master specs.'}
                     </div>
                   </div>
                 </label>
@@ -172,7 +220,11 @@ export function ResolveDisputeDialog({
                 rows={2}
                 value={resolutionNotes}
                 onChange={(e) => setResolutionNotes(e.target.value)}
-                placeholder={isAr ? 'اكتب حيثيات القرار لإرسالها للطرفين...' : 'Add formal order notes for both parties...'}
+                placeholder={
+                  isAr
+                    ? 'اكتب حيثيات القرار لإرسالها للطرفين...'
+                    : 'Add formal order notes for both parties...'
+                }
                 className="w-full rounded-md border border-[#D2DDDB] p-2 text-xs focus:ring-[#0F4C5C] focus:border-[#0F4C5C] resize-none"
               />
             </div>
@@ -181,7 +233,7 @@ export function ResolveDisputeDialog({
               <Button type="button" variant="secondary" size="sm" onClick={handleClose}>
                 {isAr ? 'إلغاء' : 'Cancel'}
               </Button>
-              <Button type="submit" variant="destructive" size="sm" loading={isSubmitting}>
+              <Button type="submit" variant="destructive" size="sm" loading={isPending}>
                 {isAr ? 'تنفيذ القرار وتسوية الحساب' : 'Execute Ruling'}
               </Button>
             </div>

@@ -1,10 +1,12 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useTransition } from 'react';
 import { Modal } from '@/components/ui/modal';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Calendar, CheckCircle2, Clock, Video } from 'lucide-react';
+import { useToast } from '@/components/ui/toast';
+import { Calendar, CheckCircle2, Clock } from 'lucide-react';
+import { scheduleVideoTourAction } from '@/app/[locale]/supplier-portal/actions';
 
 interface ScheduleTourDialogProps {
   locale: string;
@@ -12,26 +14,45 @@ interface ScheduleTourDialogProps {
 
 export function ScheduleTourDialog({ locale }: ScheduleTourDialogProps) {
   const isAr = locale === 'ar';
+  const { toast } = useToast();
   const [isOpen, setIsOpen] = useState(false);
   const [isConfirmed, setIsConfirmed] = useState(false);
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isPending, startTransition] = useTransition();
+  const [error, setError] = useState<string | null>(null);
 
   const [date, setDate] = useState('2026-10-14');
   const [slot, setSlot] = useState('10:00 AM');
-  const [contact, setContact] = useState('+86 138 0000 1234');
-  const [line, setLine] = useState('Carton Corrugation & Die-Cutting Line');
+  const [contact, setContact] = useState('');
+  const [line, setLine] = useState('');
 
   const handleConfirm = (e: React.FormEvent) => {
     e.preventDefault();
-    setIsSubmitting(true);
-    setTimeout(() => {
-      setIsSubmitting(false);
-      setIsConfirmed(true);
-    }, 600);
+    setError(null);
+
+    startTransition(async () => {
+      const res = await scheduleVideoTourAction({
+        date,
+        slot,
+        line,
+        contact,
+        locale,
+      });
+
+      if (res.success) {
+        setIsConfirmed(true);
+        toast({
+          variant: 'success',
+          title: isAr ? 'تم تسجيل طلب جولة التوثيق' : 'Video Tour Request Saved',
+        });
+      } else {
+        setError(res.error || (isAr ? 'تعذر حجز الموعد' : 'Failed to schedule tour'));
+      }
+    });
   };
 
   const handleClose = () => {
     setIsOpen(false);
+    setError(null);
     setTimeout(() => {
       setIsConfirmed(false);
     }, 300);
@@ -51,7 +72,11 @@ export function ScheduleTourDialog({ locale }: ScheduleTourDialogProps) {
       <Modal
         isOpen={isOpen}
         onClose={handleClose}
-        title={isAr ? 'حجز موعد جولة التوثيق بالفيديو (المستوى 2)' : 'Book Level 2 Live Video Audit'}
+        title={
+          isAr
+            ? 'حجز موعد جولة التوثيق بالفيديو (المستوى 2)'
+            : 'Book Level 2 Live Video Audit'
+        }
         description={
           isAr
             ? 'جولة مباشرة لمدة 20 دقيقة عبر مكالمة فيديو للتحقق من خطوط الإنتاج والمعدات'
@@ -69,7 +94,7 @@ export function ScheduleTourDialog({ locale }: ScheduleTourDialogProps) {
                 <Calendar className="w-4 h-4" /> {date}
               </p>
               <p className="flex items-center justify-center gap-2">
-                <Clock className="w-4 h-4" /> {slot} (Cairo Time) / 4:00 PM (Beijing Time)
+                <Clock className="w-4 h-4" /> {slot} (Cairo Time)
               </p>
             </div>
             <p className="text-xs text-[#465A60] max-w-sm mx-auto">
@@ -85,6 +110,15 @@ export function ScheduleTourDialog({ locale }: ScheduleTourDialogProps) {
           </div>
         ) : (
           <form onSubmit={handleConfirm} className="space-y-4 pt-2">
+            {error && (
+              <div
+                role="alert"
+                className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-[#B42318]"
+              >
+                {error}
+              </div>
+            )}
+
             <div>
               <label className="text-xs font-semibold text-[#0F4C5C] mb-1 block">
                 {isAr ? 'تاريخ الجولة المقترح' : 'Proposed Date'}
@@ -128,13 +162,15 @@ export function ScheduleTourDialog({ locale }: ScheduleTourDialogProps) {
 
             <div>
               <label className="text-xs font-semibold text-[#0F4C5C] mb-1 block">
-                {isAr ? 'رقم الاتصال للمسؤول الميداني (WhatsApp/WeChat)' : 'Auditee Contact (WhatsApp/WeChat)'}
+                {isAr
+                  ? 'رقم الاتصال للمسؤول الميداني (WhatsApp/WeChat)'
+                  : 'Auditee Contact (WhatsApp/WeChat)'}
               </label>
               <Input
                 required
                 value={contact}
                 onChange={(e) => setContact(e.target.value)}
-                placeholder="+86..."
+                placeholder="+20 / +86 ..."
                 className="font-mono text-sm"
                 dir="ltr"
               />
@@ -144,7 +180,7 @@ export function ScheduleTourDialog({ locale }: ScheduleTourDialogProps) {
               <Button type="button" variant="secondary" size="sm" onClick={handleClose}>
                 {isAr ? 'إلغاء' : 'Cancel'}
               </Button>
-              <Button type="submit" variant="signal" size="sm" loading={isSubmitting}>
+              <Button type="submit" variant="signal" size="sm" loading={isPending}>
                 {isAr ? 'تأكيد الحجز' : 'Confirm Booking'}
               </Button>
             </div>

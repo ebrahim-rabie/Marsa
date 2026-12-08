@@ -14,17 +14,7 @@ export function VerificationUploaderSection({
   description,
   locale,
 }: VerificationUploaderSectionProps) {
-  const isAr = locale === 'ar';
-  const [files, setFiles] = useState<UploadedFileItem[]>([
-    {
-      id: 'init-doc-1',
-      name: 'Business_License_2026.pdf',
-      size: 1450200,
-      url: '#',
-      type: 'application/pdf',
-      uploadedAt: 'Aug 15, 2026',
-    },
-  ]);
+  const [files, setFiles] = useState<UploadedFileItem[]>([]);
 
   return (
     <div className="mt-3">
