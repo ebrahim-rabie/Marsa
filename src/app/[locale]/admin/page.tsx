@@ -12,6 +12,10 @@ import {
 } from '@/components/ui/table';
 import Link from 'next/link';
 import { ResolveDisputeDialog } from '@/components/features/disputes/resolve-dispute-dialog';
+import { RfqTriageActions } from '@/components/features/admin/rfq-triage-actions';
+import { SupplierVerificationDialog } from '@/components/features/admin/supplier-verification-dialog';
+import { UploadInspectionDialog } from '@/components/features/admin/upload-inspection-dialog';
+import { VerificationBadge } from '@/components/ui/verification-badge';
 import { getAdminDashboardData } from '@/lib/database';
 import { DEAL_STAGES, getDealStageMeta } from '@/lib/constants';
 
@@ -194,11 +198,18 @@ export default async function AdminDashboard({
                             {order.currency} {Number(order.total_value).toLocaleString()}
                           </TableCell>
                           <TableCell className="text-end">
-                            <Link href={`/${locale}/dashboard/orders/${orderNum}`}>
-                              <Button size="sm" variant="primary">
-                                {t('view')}
-                              </Button>
-                            </Link>
+                            <div className="flex items-center justify-end gap-1.5">
+                              <UploadInspectionDialog
+                                orderId={order.id}
+                                orderNumber={orderNum}
+                                locale={locale}
+                              />
+                              <Link href={`/${locale}/dashboard/orders/${orderNum}`}>
+                                <Button size="sm" variant="primary">
+                                  {t('view')}
+                                </Button>
+                              </Link>
+                            </div>
                           </TableCell>
                         </TableRow>
                       );
@@ -250,6 +261,92 @@ export default async function AdminDashboard({
                         reason={dispute.description || dispute.type}
                         frozenBalance={frozenBalance}
                         isUrgent={isUrgent}
+                        locale={locale}
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </Card>
+        </div>
+      </div>
+
+      {/* Incoming RFQs Triage & Supplier Verification Queue */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div className="space-y-4">
+          <h2 className="text-xl font-bold text-harbor-petrol">
+            {isAr ? 'فرز طلبات الشراء الواردة (RFQ Triage)' : 'Incoming Buy Requests (RFQ Triage)'}
+          </h2>
+          <Card className="bg-white shadow-sm">
+            {data.incomingRfqs.length === 0 ? (
+              <div className="p-6 text-center text-sm text-steel">
+                {isAr ? 'لا توجد طلبات شراء بانتظار المراجعة.' : 'No incoming RFQs pending triage.'}
+              </div>
+            ) : (
+              <div className="divide-y divide-gray-100">
+                {data.incomingRfqs.map((rfq) => (
+                  <div key={rfq.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="space-y-0.5">
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono text-xs font-bold text-[#0F4C5C]">
+                          {rfq.request_number || 'RFQ'}
+                        </span>
+                        <Badge variant="outline" className="text-[11px]">
+                          {rfq.status}
+                        </Badge>
+                      </div>
+                      <p className="text-sm font-semibold text-[#0A2F38]">{rfq.product_name}</p>
+                      <p className="text-xs text-steel">
+                        {rfq.contact_company || rfq.contact_name || 'Buyer'} •{' '}
+                        <span className="font-mono">{rfq.quantity.toLocaleString()}</span>{' '}
+                        {rfq.unit || 'units'}
+                      </p>
+                    </div>
+                    <RfqTriageActions
+                      rfqId={rfq.id}
+                      currentStatus={rfq.status}
+                      locale={locale}
+                    />
+                  </div>
+                ))}
+              </div>
+            )}
+          </Card>
+        </div>
+
+        <div className="space-y-4">
+          <h2 className="text-xl font-bold text-harbor-petrol">
+            {isAr ? 'قائمة تدقيق وتوثيق المصانع' : 'Supplier Verification Queue'}
+          </h2>
+          <Card className="bg-white shadow-sm">
+            {data.suppliersQueue.length === 0 ? (
+              <div className="p-6 text-center text-sm text-steel">
+                {isAr ? 'لا توجد مصانع مسجلة بعد.' : 'No suppliers registered yet.'}
+              </div>
+            ) : (
+              <div className="divide-y divide-gray-100">
+                {data.suppliersQueue.map(({ supplier, companyName, country }) => {
+                  const clamped = Math.min(3, Math.max(0, supplier.verification_level)) as
+                    | 0
+                    | 1
+                    | 2
+                    | 3;
+                  return (
+                    <div key={supplier.id} className="p-4 flex items-center justify-between gap-3">
+                      <div className="space-y-1">
+                        <div className="flex items-center gap-2">
+                          <span>{country === 'EG' ? '🇪🇬' : '🇨🇳'}</span>
+                          <span className="text-sm font-semibold text-[#0A2F38]">
+                            {companyName}
+                          </span>
+                        </div>
+                        <VerificationBadge level={clamped} locale={locale as 'ar' | 'en'} />
+                      </div>
+                      <SupplierVerificationDialog
+                        supplierId={supplier.id}
+                        companyName={companyName}
+                        currentLevel={supplier.verification_level}
                         locale={locale}
                       />
                     </div>

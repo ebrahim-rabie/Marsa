@@ -756,6 +756,12 @@ export interface AdminDashboardData {
     orderNumber: string;
     frozenBalance: number;
   }>;
+  incomingRfqs: BuyRequest[];
+  suppliersQueue: Array<{
+    supplier: Supplier;
+    companyName: string;
+    country: string;
+  }>;
 }
 
 export async function getAdminDashboardData(): Promise<AdminDashboardData> {
@@ -768,31 +774,46 @@ export async function getAdminDashboardData(): Promise<AdminDashboardData> {
     stageCounts: [0, 0, 0, 0, 0, 0, 0],
     orders: [],
     openDisputes: [],
+    incomingRfqs: [],
+    suppliersQueue: [],
   };
   if (!hasPublicSupabaseEnv()) return empty;
 
   try {
     const supabase = await createServerSupabaseClient();
-    const [{ data: orders }, { data: rfqs }, { data: disputes }] = await Promise.all([
-      supabase.from('orders').select('*').order('created_at', { ascending: false }).limit(50),
-      supabase
-        .from('buy_requests')
-        .select('*')
-        .order('created_at', { ascending: false })
-        .limit(100),
-      supabase
-        .from('disputes')
-        .select('*')
-        .in('status', ['open', 'investigating', 'escalated'])
-        .order('created_at', { ascending: false })
-        .limit(20),
-    ]);
+    const [{ data: orders }, { data: rfqs }, { data: disputes }, { data: allSuppliers }] =
+      await Promise.all([
+        supabase.from('orders').select('*').order('created_at', { ascending: false }).limit(50),
+        supabase
+          .from('buy_requests')
+          .select('*')
+          .order('created_at', { ascending: false })
+          .limit(100),
+        supabase
+          .from('disputes')
+          .select('*')
+          .in('status', ['open', 'investigating', 'escalated'])
+          .order('created_at', { ascending: false })
+          .limit(20),
+        supabase
+          .from('suppliers')
+          .select('*')
+          .order('verification_level', { ascending: true })
+          .order('created_at', { ascending: false })
+          .limit(20),
+      ]);
 
     const orderList = orders || [];
     const rfqList = rfqs || [];
     const disputeList = disputes || [];
+    const queueSuppliers = allSuppliers || [];
 
-    const supplierIds = Array.from(new Set(orderList.map((o) => o.supplier_id)));
+    const supplierIds = Array.from(
+      new Set([
+        ...orderList.map((o) => o.supplier_id),
+        ...queueSuppliers.map((s) => s.id),
+      ])
+    );
     const buyerIds = Array.from(new Set(orderList.map((o) => o.buyer_id)));
 
     const supplierMap = new Map<string, Supplier>();
@@ -875,6 +896,17 @@ export async function getAdminDashboardData(): Promise<AdminDashboardData> {
           frozenBalance: Number(
             ord?.balance_amount ?? (ord ? ord.total_value * 0.7 : 0)
           ),
+        };
+      }),
+      incomingRfqs: rfqList
+        .filter((r) => ['pending', 'sourcing', 'quotes_ready'].includes(r.status))
+        .slice(0, 15),
+      suppliersQueue: queueSuppliers.map((supplier) => {
+        const comp = companyMap.get(supplier.company_id);
+        return {
+          supplier,
+          companyName: comp?.name || 'Registered Factory',
+          country: comp?.country || 'EG',
         };
       }),
     };
