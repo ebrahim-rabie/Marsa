@@ -24,7 +24,7 @@ function isRoleAllowedForSection(role: AppRole, section: string): boolean {
   return false;
 }
 
-export async function middleware(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   const response = handleI18nRouting(request);
 
   const protectedMatch = request.nextUrl.pathname.match(
