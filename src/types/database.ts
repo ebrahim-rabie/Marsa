@@ -259,8 +259,12 @@ export interface Database {
         Row: {
           id: string;
           request_number: string | null;
-          buyer_id: string;
+          buyer_id: string | null;
           company_id: string | null;
+          contact_name: string | null;
+          contact_company: string | null;
+          contact_phone: string | null;
+          contact_email: string | null;
           product_name: string;
           product_name_ar: string | null;
           category: string | null;
@@ -283,8 +287,12 @@ export interface Database {
         Insert: {
           id?: string;
           request_number?: string | null;
-          buyer_id: string;
+          buyer_id?: string | null;
           company_id?: string | null;
+          contact_name?: string | null;
+          contact_company?: string | null;
+          contact_phone?: string | null;
+          contact_email?: string | null;
           product_name: string;
           product_name_ar?: string | null;
           category?: string | null;
@@ -307,8 +315,12 @@ export interface Database {
         Update: {
           id?: string;
           request_number?: string | null;
-          buyer_id?: string;
+          buyer_id?: string | null;
           company_id?: string | null;
+          contact_name?: string | null;
+          contact_company?: string | null;
+          contact_phone?: string | null;
+          contact_email?: string | null;
           product_name?: string;
           product_name_ar?: string | null;
           category?: string | null;

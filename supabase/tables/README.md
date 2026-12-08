@@ -31,8 +31,17 @@ Execute files in sequence to respect foreign-key dependencies:
 
 ## ⚡ How to Run
 
-### Option 1: Execute all modules in order (Single Script)
-Run [`apply_all.sql`](file:///d:/Startsup%20Ideas/marsa/marsa-platform/supabase/tables/apply_all.sql) in your Supabase SQL Editor.
+### Option 1: Supabase Web SQL Editor (Recommended)
+Run the consolidated migration scripts in order inside the Supabase SQL Editor:
+1. [`../migrations/001_initial_schema.sql`](../migrations/001_initial_schema.sql)
+2. [`../migrations/002_p0_hardening_and_guest_rfq.sql`](../migrations/002_p0_hardening_and_guest_rfq.sql)
 
-### Option 2: Execute tables individually
-You can copy and run any specific table SQL file into the Supabase SQL editor as long as its prerequisite parent tables have been created.
+### Option 2: `psql` CLI using modular table files
+[`apply_all.sql`](./apply_all.sql) uses `\ir` meta-commands, which are supported by the `psql` CLI (not the Supabase Web SQL Editor):
+```bash
+psql "$DATABASE_URL" -f supabase/tables/apply_all.sql
+psql "$DATABASE_URL" -f supabase/migrations/002_p0_hardening_and_guest_rfq.sql
+```
+
+### Option 3: Execute individual table files
+You can copy and run any individual table SQL file into the Supabase SQL Editor as long as its prerequisite parent tables have been created.
