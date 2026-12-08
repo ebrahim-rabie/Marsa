@@ -204,9 +204,18 @@ export async function createSupplierRecord(
   return data;
 }
 
+export interface SupplierDirectoryFilters {
+  q?: string;
+  country?: 'EG' | 'CN';
+  category?: string;
+  minLevel?: number;
+  factoriesOnly?: boolean;
+}
+
 export async function getSuppliersList(options?: {
   activeOnly?: boolean;
   minLevel?: number;
+  factoriesOnly?: boolean;
   limit?: number;
 }): Promise<Supplier[]> {
   if (!hasPublicSupabaseEnv()) return [];
@@ -219,7 +228,10 @@ export async function getSuppliersList(options?: {
     .order('total_deals', { ascending: false });
 
   if (options?.activeOnly ?? true) query = query.eq('active', true);
-  if (options?.minLevel) query = query.gte('verification_level', options.minLevel);
+  if (options?.minLevel && options.minLevel > 0) {
+    query = query.gte('verification_level', options.minLevel);
+  }
+  if (options?.factoriesOnly) query = query.eq('is_middleman', false);
   if (options?.limit) query = query.limit(options.limit);
 
   const { data, error } = await query;
@@ -227,11 +239,17 @@ export async function getSuppliersList(options?: {
   return data;
 }
 
-export async function getPublicSuppliers(): Promise<PublicSupplierRecord[]> {
+export async function getPublicSuppliers(
+  filters?: SupplierDirectoryFilters
+): Promise<PublicSupplierRecord[]> {
   if (!hasPublicSupabaseEnv()) return [];
   try {
     const supabase = await createServerSupabaseClient();
-    const suppliers = await getSuppliersList({ activeOnly: true });
+    const suppliers = await getSuppliersList({
+      activeOnly: true,
+      minLevel: filters?.minLevel,
+      factoriesOnly: filters?.factoriesOnly,
+    });
     if (suppliers.length === 0) return [];
 
     const companyIds = Array.from(new Set(suppliers.map((s) => s.company_id)));
@@ -244,10 +262,42 @@ export async function getPublicSuppliers(): Promise<PublicSupplierRecord[]> {
       (companies || []).map((c) => [c.id, c])
     );
 
-    return suppliers.map((supplier) => ({
-      supplier,
-      company: companyMap.get(supplier.company_id) ?? null,
-    }));
+    const qNormalized = filters?.q?.trim().toLowerCase() || '';
+    const categoryNormalized = filters?.category?.trim().toLowerCase() || '';
+
+    return suppliers
+      .map((supplier) => ({
+        supplier,
+        company: companyMap.get(supplier.company_id) ?? null,
+      }))
+      .filter(({ supplier, company }) => {
+        if (filters?.country && company?.country !== filters.country) {
+          return false;
+        }
+        if (categoryNormalized) {
+          const cats = (supplier.categories || []).map((c) => c.toLowerCase());
+          if (!cats.includes(categoryNormalized)) {
+            return false;
+          }
+        }
+        if (qNormalized) {
+          const haystack = [
+            company?.name,
+            company?.name_ar,
+            company?.city,
+            supplier.profile_bio,
+            supplier.profile_bio_ar,
+            ...(supplier.categories || []),
+          ]
+            .filter(Boolean)
+            .join(' ')
+            .toLowerCase();
+          if (!haystack.includes(qNormalized)) {
+            return false;
+          }
+        }
+        return true;
+      });
   } catch {
     return [];
   }
@@ -762,6 +812,12 @@ export interface AdminDashboardData {
     companyName: string;
     country: string;
   }>;
+  pendingPayments: Array<{
+    payment: Payment;
+    orderNumber: string;
+    buyerName: string;
+    proofStorageRef: string | null;
+  }>;
 }
 
 export async function getAdminDashboardData(): Promise<AdminDashboardData> {
@@ -776,37 +832,68 @@ export async function getAdminDashboardData(): Promise<AdminDashboardData> {
     openDisputes: [],
     incomingRfqs: [],
     suppliersQueue: [],
+    pendingPayments: [],
   };
   if (!hasPublicSupabaseEnv()) return empty;
 
   try {
     const supabase = await createServerSupabaseClient();
-    const [{ data: orders }, { data: rfqs }, { data: disputes }, { data: allSuppliers }] =
-      await Promise.all([
-        supabase.from('orders').select('*').order('created_at', { ascending: false }).limit(50),
-        supabase
-          .from('buy_requests')
-          .select('*')
-          .order('created_at', { ascending: false })
-          .limit(100),
-        supabase
-          .from('disputes')
-          .select('*')
-          .in('status', ['open', 'investigating', 'escalated'])
-          .order('created_at', { ascending: false })
-          .limit(20),
-        supabase
-          .from('suppliers')
-          .select('*')
-          .order('verification_level', { ascending: true })
-          .order('created_at', { ascending: false })
-          .limit(20),
-      ]);
+    const [
+      { data: orders },
+      { data: rfqs },
+      { data: disputes },
+      { data: allSuppliers },
+      { data: pendingPaymentsRaw },
+    ] = await Promise.all([
+      supabase.from('orders').select('*').order('created_at', { ascending: false }).limit(50),
+      supabase
+        .from('buy_requests')
+        .select('*')
+        .order('created_at', { ascending: false })
+        .limit(100),
+      supabase
+        .from('disputes')
+        .select('*')
+        .in('status', ['open', 'investigating', 'escalated'])
+        .order('created_at', { ascending: false })
+        .limit(20),
+      supabase
+        .from('suppliers')
+        .select('*')
+        .order('verification_level', { ascending: true })
+        .order('created_at', { ascending: false })
+        .limit(50),
+      supabase
+        .from('payments')
+        .select('*')
+        .eq('status', 'pending')
+        .order('created_at', { ascending: false })
+        .limit(20),
+    ]);
 
     const orderList = orders || [];
     const rfqList = rfqs || [];
     const disputeList = disputes || [];
     const queueSuppliers = allSuppliers || [];
+    const pendingPaymentList = pendingPaymentsRaw || [];
+
+    const pendingPaymentOrderIds = Array.from(
+      new Set(pendingPaymentList.map((p) => p.order_id))
+    );
+    const proofDocByOrderId = new Map<string, string>();
+    if (pendingPaymentOrderIds.length > 0) {
+      const { data: proofDocs } = await supabase
+        .from('documents')
+        .select('order_id, file_url')
+        .in('order_id', pendingPaymentOrderIds)
+        .eq('type', 'invoice')
+        .order('created_at', { ascending: false });
+      for (const doc of proofDocs || []) {
+        if (doc.order_id && !proofDocByOrderId.has(doc.order_id)) {
+          proofDocByOrderId.set(doc.order_id, doc.file_url);
+        }
+      }
+    }
 
     const supplierIds = Array.from(
       new Set([
@@ -907,6 +994,17 @@ export async function getAdminDashboardData(): Promise<AdminDashboardData> {
           supplier,
           companyName: comp?.name || 'Registered Factory',
           country: comp?.country || 'EG',
+        };
+      }),
+      pendingPayments: pendingPaymentList.map((payment) => {
+        const ord = orderMap.get(payment.order_id);
+        const rfq = ord ? rfqMap.get(ord.buy_request_id) : undefined;
+        const buyer = ord ? userMap.get(ord.buyer_id) : undefined;
+        return {
+          payment,
+          orderNumber: ord?.order_number || payment.order_id.slice(0, 8),
+          buyerName: buyer?.full_name || rfq?.contact_company || 'Buyer',
+          proofStorageRef: proofDocByOrderId.get(payment.order_id) ?? null,
         };
       }),
     };

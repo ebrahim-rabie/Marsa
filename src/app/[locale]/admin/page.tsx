@@ -15,6 +15,9 @@ import { ResolveDisputeDialog } from '@/components/features/disputes/resolve-dis
 import { RfqTriageActions } from '@/components/features/admin/rfq-triage-actions';
 import { SupplierVerificationDialog } from '@/components/features/admin/supplier-verification-dialog';
 import { UploadInspectionDialog } from '@/components/features/admin/upload-inspection-dialog';
+import { ConfirmPaymentButton } from '@/components/features/admin/confirm-payment-button';
+import { AdminAddQuoteDialog } from '@/components/features/admin/admin-add-quote-dialog';
+import { AdvanceStageDialog } from '@/components/features/admin/advance-stage-dialog';
 import { VerificationBadge } from '@/components/ui/verification-badge';
 import { getAdminDashboardData } from '@/lib/database';
 import { DEAL_STAGES, getDealStageMeta } from '@/lib/constants';
@@ -31,6 +34,11 @@ export default async function AdminDashboard({
 
   const data = await getAdminDashboardData();
   const maxStageCount = Math.max(1, ...data.stageCounts);
+  const supplierOptions = data.suppliersQueue.map(({ supplier, companyName, country }) => ({
+    id: supplier.id,
+    companyName,
+    country,
+  }));
 
   return (
     <div className="container mx-auto p-4 space-y-6 bg-sea-mist min-h-screen">
@@ -198,7 +206,13 @@ export default async function AdminDashboard({
                             {order.currency} {Number(order.total_value).toLocaleString()}
                           </TableCell>
                           <TableCell className="text-end">
-                            <div className="flex items-center justify-end gap-1.5">
+                            <div className="flex items-center justify-end gap-1.5 flex-wrap">
+                              <AdvanceStageDialog
+                                orderId={order.id}
+                                orderNumber={orderNum}
+                                currentStage={order.current_stage}
+                                locale={locale}
+                              />
                               <UploadInspectionDialog
                                 orderId={order.id}
                                 orderNumber={orderNum}
@@ -272,6 +286,66 @@ export default async function AdminDashboard({
         </div>
       </div>
 
+      {/* Pending Bank Transfers / Form 4 Deposit Verification Queue */}
+      <div className="space-y-4">
+        <div className="flex items-center justify-between">
+          <h2 className="text-xl font-bold text-harbor-petrol">
+            {isAr
+              ? 'إيصالات التحويل البنكي / نموذج 4 بانتظار التأكيد'
+              : 'Pending Bank Deposits / Form 4 Proofs'}
+          </h2>
+          {data.pendingPayments.length > 0 && (
+            <Badge className="bg-signal-yellow text-harbor-petrol">
+              {data.pendingPayments.length} {isAr ? 'بانتظار المطابقة' : 'Pending'}
+            </Badge>
+          )}
+        </div>
+        <Card className="bg-white shadow-sm">
+          {data.pendingPayments.length === 0 ? (
+            <div className="p-6 text-center text-sm text-steel">
+              {isAr
+                ? 'لا توجد إيصالات تحويل بنكي بانتظار المراجعة حالياً.'
+                : 'No pending bank transfer proofs awaiting verification.'}
+            </div>
+          ) : (
+            <div className="divide-y divide-gray-100">
+              {data.pendingPayments.map(({ payment, orderNumber, buyerName, proofStorageRef }) => (
+                <div
+                  key={payment.id}
+                  className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                >
+                  <div className="space-y-0.5">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-mono text-xs font-bold text-[#0F4C5C]">
+                        {orderNumber}
+                      </span>
+                      <Badge variant="outline" className="text-[11px] font-mono">
+                        {payment.currency} {Number(payment.amount).toLocaleString()}
+                      </Badge>
+                      <span className="text-xs text-steel">
+                        {isAr ? 'المرجع:' : 'Ref:'}{' '}
+                        <span className="font-mono font-semibold text-[#0A2F38]">
+                          {payment.reference || '—'}
+                        </span>
+                      </span>
+                    </div>
+                    <p className="text-xs text-steel">
+                      {buyerName} • {payment.method || 'bank_transfer'}
+                    </p>
+                  </div>
+                  <ConfirmPaymentButton
+                    paymentId={payment.id}
+                    orderNumber={orderNumber}
+                    proofStorageRef={proofStorageRef}
+                    locale={locale}
+                  />
+                </div>
+              ))}
+            </div>
+          )}
+        </Card>
+      </div>
+
       {/* Incoming RFQs Triage & Supplier Verification Queue */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <div className="space-y-4">
@@ -303,11 +377,21 @@ export default async function AdminDashboard({
                         {rfq.unit || 'units'}
                       </p>
                     </div>
-                    <RfqTriageActions
-                      rfqId={rfq.id}
-                      currentStatus={rfq.status}
-                      locale={locale}
-                    />
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <AdminAddQuoteDialog
+                        rfqId={rfq.id}
+                        requestNumber={rfq.request_number || 'RFQ'}
+                        productName={rfq.product_name}
+                        quantity={rfq.quantity}
+                        suppliers={supplierOptions}
+                        locale={locale}
+                      />
+                      <RfqTriageActions
+                        rfqId={rfq.id}
+                        currentStatus={rfq.status}
+                        locale={locale}
+                      />
+                    </div>
                   </div>
                 ))}
               </div>
