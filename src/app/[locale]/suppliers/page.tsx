@@ -3,15 +3,19 @@ import Link from 'next/link';
 import { VerificationBadge } from '@/components/ui/verification-badge';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
+import { EmptyState } from '@/components/ui/empty-state';
+import { getPublicSuppliers } from '@/lib/database';
+import { isDemoModeEnabledServer } from '@/lib/config';
+import { CATEGORIES } from '@/lib/constants';
 
-interface SupplierItem {
+interface SupplierViewItem {
   id: string;
   name: string;
   nameAr: string;
   country: 'EG' | 'CN';
   city: string;
   cityAr: string;
-  verificationLevel: 1 | 2 | 3;
+  verificationLevel: 0 | 1 | 2 | 3;
   categories: string[];
   categoriesAr: string[];
   totalDeals: number;
@@ -22,7 +26,7 @@ interface SupplierItem {
   isMiddleman: boolean;
 }
 
-const SAMPLE_SUPPLIERS: SupplierItem[] = [
+const DEMO_SAMPLE_SUPPLIERS: SupplierViewItem[] = [
   {
     id: 'sup-1',
     name: 'Guangzhou Opto-Electronics Co.',
@@ -31,7 +35,7 @@ const SAMPLE_SUPPLIERS: SupplierItem[] = [
     city: 'Guangzhou',
     cityAr: 'قوانغتشو',
     verificationLevel: 3,
-    categories: ['lighting', 'electrical'],
+    categories: ['Lighting', 'Electrical'],
     categoriesAr: ['إضاءة LED', 'مستلزمات كهربائية'],
     totalDeals: 28,
     rating: 4.9,
@@ -48,7 +52,7 @@ const SAMPLE_SUPPLIERS: SupplierItem[] = [
     city: '10th of Ramadan City',
     cityAr: 'العاشر من رمضان',
     verificationLevel: 2,
-    categories: ['packaging'],
+    categories: ['Packaging'],
     categoriesAr: ['كرتون مضلع', 'طباعة وتغليف'],
     totalDeals: 19,
     rating: 4.8,
@@ -65,7 +69,7 @@ const SAMPLE_SUPPLIERS: SupplierItem[] = [
     city: 'Ningbo',
     cityAr: 'نينغبو',
     verificationLevel: 3,
-    categories: ['spare_parts'],
+    categories: ['Spare Parts'],
     categoriesAr: ['قطع غيار ماكينات', 'قوالب صناعية'],
     totalDeals: 34,
     rating: 4.9,
@@ -74,41 +78,13 @@ const SAMPLE_SUPPLIERS: SupplierItem[] = [
     leadTimeAr: '25-30 يوم',
     isMiddleman: false,
   },
-  {
-    id: 'sup-4',
-    name: 'Misr Textiles & Fabrics Group',
-    nameAr: 'مجموعة مصر للغزل والمنسوجات',
-    country: 'EG',
-    city: 'El-Mahalla El-Kubra',
-    cityAr: 'المحلة الكبرى',
-    verificationLevel: 2,
-    categories: ['textiles'],
-    categoriesAr: ['أقمشة صناعية', 'غزول قطنية'],
-    totalDeals: 15,
-    rating: 4.7,
-    minOrder: 'EGP 50,000',
-    leadTime: '10-15 days',
-    leadTimeAr: '10-15 يوم',
-    isMiddleman: false,
-  },
-  {
-    id: 'sup-5',
-    name: 'Yiwu Smart Trade Services',
-    nameAr: 'مؤسسة إيو للتوريد والتجارة',
-    country: 'CN',
-    city: 'Yiwu',
-    cityAr: 'إيو',
-    verificationLevel: 1,
-    categories: ['packaging', 'spare_parts'],
-    categoriesAr: ['إكسسوارات', 'أدوات خفيفة'],
-    totalDeals: 8,
-    rating: 4.5,
-    minOrder: '$2,000',
-    leadTime: '15-20 days',
-    leadTimeAr: '15-20 يوم',
-    isMiddleman: true,
-  },
 ];
+
+function mapCategoryLabel(catId: string, isAr: boolean): string {
+  const found = CATEGORIES.find((c) => c.id === catId);
+  if (!found) return catId;
+  return isAr ? found.labelAr : found.labelEn;
+}
 
 export default async function SuppliersPage({
   params,
@@ -118,6 +94,51 @@ export default async function SuppliersPage({
   const { locale } = await params;
   setRequestLocale(locale);
   const isAr = locale === 'ar';
+
+  const dbSuppliers = await getPublicSuppliers();
+  const useDemoFallback = dbSuppliers.length === 0 && isDemoModeEnabledServer();
+
+  const suppliers: SupplierViewItem[] =
+    dbSuppliers.length > 0
+      ? dbSuppliers.map(({ supplier, company }) => {
+          const country: 'EG' | 'CN' = company?.country === 'EG' ? 'EG' : 'CN';
+          const cats = supplier.categories || [];
+          const clampedLevel = Math.min(3, Math.max(0, supplier.verification_level)) as
+            | 0
+            | 1
+            | 2
+            | 3;
+          return {
+            id: supplier.id,
+            name: company?.name || 'Verified Factory',
+            nameAr: company?.name_ar || company?.name || 'مصنع معتمد',
+            country,
+            city: company?.city || (country === 'EG' ? 'Cairo' : 'Guangzhou'),
+            cityAr: company?.city || (country === 'EG' ? 'القاهرة' : 'الصين'),
+            verificationLevel: clampedLevel,
+            categories: cats.map((c) => mapCategoryLabel(c, false)),
+            categoriesAr: cats.map((c) => mapCategoryLabel(c, true)),
+            totalDeals: supplier.total_deals || 0,
+            rating: Number(supplier.avg_rating || 0),
+            minOrder: supplier.min_order_value
+              ? country === 'EG'
+                ? `EGP ${Number(supplier.min_order_value).toLocaleString()}`
+                : `$${Number(supplier.min_order_value).toLocaleString()}`
+              : isAr
+              ? 'حسب الطلب'
+              : 'On request',
+            leadTime: supplier.lead_time_days
+              ? `${supplier.lead_time_days} days`
+              : 'On request',
+            leadTimeAr: supplier.lead_time_days
+              ? `${supplier.lead_time_days} يوم`
+              : 'حسب الطلب',
+            isMiddleman: supplier.is_middleman,
+          };
+        })
+      : useDemoFallback
+      ? DEMO_SAMPLE_SUPPLIERS
+      : [];
 
   return (
     <div className="max-w-7xl mx-auto py-12 px-4 sm:px-6 lg:px-8">
@@ -153,97 +174,132 @@ export default async function SuppliersPage({
         </Link>
       </div>
 
-      {/* Supplier Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-        {SAMPLE_SUPPLIERS.map((sup) => (
-          <Card key={sup.id} className="flex flex-col hover:border-[#0F4C5C] transition-colors">
-            <CardHeader className="pb-3">
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <div className="flex items-center gap-2 mb-1.5">
-                    <span className="text-lg">
-                      {sup.country === 'EG' ? '🇪🇬' : '🇨🇳'}
-                    </span>
-                    <span className="text-xs font-semibold text-[#465A60]">
-                      {isAr ? sup.cityAr : sup.city}
-                    </span>
-                    {sup.isMiddleman && (
-                      <span className="text-[10px] bg-amber-50 text-amber-700 px-1.5 py-0.5 rounded border border-amber-200">
-                        {isAr ? 'وسيط معلن' : 'Broker'}
+      {suppliers.length === 0 ? (
+        <EmptyState
+          title={
+            isAr
+              ? 'نستقطب المصانع بناءً على طلبات الشراء الحقيقية'
+              : 'Factories Are Onboarded on Real Buyer Demand'
+          }
+          description={
+            isAr
+              ? 'أرسل طلب الشراء الخاص بك الآن وسيقوم فريق مرسى بترشيح وتدقيق 3 إلى 5 مصانع مصرية وصينية مطابقة لمواصفاتك.'
+              : 'Submit your buy request now and our sourcing team will vet 3 to 5 matching Egyptian and Chinese factories for your exact specs.'
+          }
+          action={
+            <Link
+              href={`/${locale}/request/new`}
+              className="inline-flex items-center justify-center bg-[#F2B01E] hover:bg-yellow-500 text-[#2E2200] font-bold py-2.5 px-6 rounded-lg text-sm transition-colors"
+            >
+              {isAr ? 'ابعت طلب شراء الآن' : 'Send a Buy Request'}
+            </Link>
+          }
+        />
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          {suppliers.map((sup) => (
+            <Card
+              key={sup.id}
+              className="flex flex-col hover:border-[#0F4C5C] transition-colors"
+            >
+              <CardHeader className="pb-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <div className="flex items-center gap-2 mb-1.5">
+                      <span className="text-lg">
+                        {sup.country === 'EG' ? '🇪🇬' : '🇨🇳'}
                       </span>
-                    )}
+                      <span className="text-xs font-semibold text-[#465A60]">
+                        {isAr ? sup.cityAr : sup.city}
+                      </span>
+                      {sup.isMiddleman && (
+                        <span className="text-[10px] bg-amber-50 text-amber-700 px-1.5 py-0.5 rounded border border-amber-200">
+                          {isAr ? 'وسيط معلن' : 'Broker'}
+                        </span>
+                      )}
+                    </div>
+                    <Link
+                      href={`/${locale}/suppliers/${sup.id}`}
+                      className="hover:underline"
+                    >
+                      <CardTitle className="text-lg font-bold text-[#0F4C5C] font-display">
+                        {isAr ? sup.nameAr : sup.name}
+                      </CardTitle>
+                    </Link>
                   </div>
-                  <Link href={`/${locale}/suppliers/${sup.id}`} className="hover:underline">
-                    <CardTitle className="text-lg font-bold text-[#0F4C5C] font-display">
-                      {isAr ? sup.nameAr : sup.name}
-                    </CardTitle>
+                  <VerificationBadge
+                    level={sup.verificationLevel}
+                    locale={locale as 'ar' | 'en'}
+                  />
+                </div>
+                <CardDescription className="flex flex-wrap gap-1.5 mt-2">
+                  {(isAr ? sup.categoriesAr : sup.categories).map((cat, idx) => (
+                    <Badge
+                      key={idx}
+                      variant="default"
+                      className="text-[11px] py-0 px-2 bg-gray-50"
+                    >
+                      {cat}
+                    </Badge>
+                  ))}
+                </CardDescription>
+              </CardHeader>
+
+              <CardContent className="mt-auto pt-3 border-t border-[#D2DDDB] text-xs text-[#465A60]">
+                <div className="grid grid-cols-2 gap-2 mb-4">
+                  <div>
+                    <span className="block text-[11px] text-gray-500">
+                      {isAr ? 'أقل قيمة طلب (MOQ)' : 'Min Order'}
+                    </span>
+                    <span className="font-semibold text-[#0A2F38] font-mono">
+                      {sup.minOrder}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="block text-[11px] text-gray-500">
+                      {isAr ? 'مدة التصنيع' : 'Lead Time'}
+                    </span>
+                    <span className="font-semibold text-[#0A2F38]">
+                      {isAr ? sup.leadTimeAr : sup.leadTime}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="block text-[11px] text-gray-500">
+                      {isAr ? 'الصفقات المكتملة' : 'Deals Done'}
+                    </span>
+                    <span className="font-semibold text-[#1B7A50] font-mono">
+                      {sup.totalDeals} {isAr ? 'صفقة' : 'deals'}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="block text-[11px] text-gray-500">
+                      {isAr ? 'التقييم' : 'Rating'}
+                    </span>
+                    <span className="font-semibold text-[#0A2F38] font-mono">
+                      ⭐ {sup.rating > 0 ? `${sup.rating.toFixed(1)} / 5.0` : '—'}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <Link
+                    href={`/${locale}/suppliers/${sup.id}`}
+                    className="inline-flex items-center justify-center bg-[#E3EEED] hover:bg-[#D2DDDB] text-[#0F4C5C] font-bold py-2 px-2 rounded-lg text-xs transition-colors"
+                  >
+                    {isAr ? 'الملف والتقييمات' : 'Profile'}
+                  </Link>
+                  <Link
+                    href={`/${locale}/request/new?supplier=${sup.id}`}
+                    className="inline-flex items-center justify-center bg-[#F2B01E] hover:bg-yellow-500 text-[#2E2200] font-bold py-2 px-2 rounded-lg text-xs transition-colors"
+                  >
+                    {isAr ? 'طلب عرض سعر' : 'Get Quote'}
                   </Link>
                 </div>
-                <VerificationBadge level={sup.verificationLevel} locale={locale as 'ar' | 'en'} />
-              </div>
-              <CardDescription className="flex flex-wrap gap-1.5 mt-2">
-                {(isAr ? sup.categoriesAr : sup.categories).map((cat, idx) => (
-                  <Badge key={idx} variant="default" className="text-[11px] py-0 px-2 bg-gray-50">
-                    {cat}
-                  </Badge>
-                ))}
-              </CardDescription>
-            </CardHeader>
-
-            <CardContent className="mt-auto pt-3 border-t border-[#D2DDDB] text-xs text-[#465A60]">
-              <div className="grid grid-cols-2 gap-2 mb-4">
-                <div>
-                  <span className="block text-[11px] text-gray-500">
-                    {isAr ? 'أقل قيمة طلب (MOQ)' : 'Min Order'}
-                  </span>
-                  <span className="font-semibold text-[#0A2F38] font-mono">
-                    {sup.minOrder}
-                  </span>
-                </div>
-                <div>
-                  <span className="block text-[11px] text-gray-500">
-                    {isAr ? 'مدة التصنيع' : 'Lead Time'}
-                  </span>
-                  <span className="font-semibold text-[#0A2F38]">
-                    {isAr ? sup.leadTimeAr : sup.leadTime}
-                  </span>
-                </div>
-                <div>
-                  <span className="block text-[11px] text-gray-500">
-                    {isAr ? 'الصفقات المكتملة' : 'Deals Done'}
-                  </span>
-                  <span className="font-semibold text-[#1B7A50] font-mono">
-                    {sup.totalDeals} {isAr ? 'صفقة' : 'deals'}
-                  </span>
-                </div>
-                <div>
-                  <span className="block text-[11px] text-gray-500">
-                    {isAr ? 'التقييم' : 'Rating'}
-                  </span>
-                  <span className="font-semibold text-[#0A2F38] font-mono">
-                    ⭐ {sup.rating} / 5.0
-                  </span>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2">
-                <Link
-                  href={`/${locale}/suppliers/${sup.id}`}
-                  className="inline-flex items-center justify-center bg-[#E3EEED] hover:bg-[#D2DDDB] text-[#0F4C5C] font-bold py-2 px-2 rounded-lg text-xs transition-colors"
-                >
-                  {isAr ? 'الملف والتقييمات' : 'Profile'}
-                </Link>
-                <Link
-                  href={`/${locale}/request/new?supplier=${sup.id}`}
-                  className="inline-flex items-center justify-center bg-[#F2B01E] hover:bg-yellow-500 text-[#2E2200] font-bold py-2 px-2 rounded-lg text-xs transition-colors"
-                >
-                  {isAr ? 'طلب عرض سعر' : 'Get Quote'}
-                </Link>
-              </div>
-            </CardContent>
-          </Card>
-        ))}
-      </div>
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

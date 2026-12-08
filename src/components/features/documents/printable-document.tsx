@@ -1,6 +1,6 @@
 'use client';
 
-import { Printer, Download, ShieldCheck, ArrowLeft, Building2, CheckCircle2, QrCode } from 'lucide-react';
+import { Printer, ShieldCheck, ArrowLeft, Building2, CheckCircle2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import Link from 'next/link';

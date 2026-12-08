@@ -1,15 +1,28 @@
 'use client';
 
-import { useState } from 'react';
-import { 
-  Ship, Anchor, CheckCircle2, Clock, AlertTriangle, 
-  Copy, ExternalLink, Edit3, Check, FileCheck, ShieldCheck
+import { useState, useTransition } from 'react';
+import {
+  Ship,
+  Anchor,
+  CheckCircle2,
+  Copy,
+  ExternalLink,
+  Edit3,
+  Check,
+  ShieldCheck,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { useToast } from '@/components/ui/toast';
 import { cn } from '@/lib/utils';
+import { updateCustomsAction } from '@/app/[locale]/dashboard/actions';
 
-export type CustomsStage = 'acid_issued' | 'in_transit' | 'arrived_port' | 'under_inspection' | 'cleared';
+export type CustomsStage =
+  | 'acid_issued'
+  | 'in_transit'
+  | 'arrived_port'
+  | 'under_inspection'
+  | 'cleared';
 
 interface CustomsTrackerCardProps {
   orderNumber: string;
@@ -29,7 +42,13 @@ const EGYPTIAN_PORTS = [
   { value: 'cairo_cargo', labelAr: 'قرية البضائع - مطار القاهرة', labelEn: 'Cairo Air Cargo' },
 ];
 
-const CUSTOMS_STAGES: { id: CustomsStage; labelAr: string; labelEn: string; descAr: string; descEn: string }[] = [
+const CUSTOMS_STAGES: {
+  id: CustomsStage;
+  labelAr: string;
+  labelEn: string;
+  descAr: string;
+  descEn: string;
+}[] = [
   {
     id: 'acid_issued',
     labelAr: 'رقم ACID صادر ومطابق',
@@ -69,38 +88,72 @@ const CUSTOMS_STAGES: { id: CustomsStage; labelAr: string; labelEn: string; desc
 
 export function CustomsTrackerCard({
   orderNumber,
-  initialAcidNumber = '4920-8194-0194-8210',
+  initialAcidNumber = '',
   initialPort = 'sokhna',
-  initialBlNumber = 'COSU-639201948',
+  initialBlNumber = '',
   initialCarrier = 'COSCO Shipping Lines',
-  initialStage = 'in_transit',
+  initialStage = 'acid_issued',
   locale,
 }: CustomsTrackerCardProps) {
   const isArabic = locale === 'ar';
+  const { toast } = useToast();
   const [acidNumber, setAcidNumber] = useState(initialAcidNumber);
   const [blNumber, setBlNumber] = useState(initialBlNumber);
   const [selectedPort, setSelectedPort] = useState(initialPort);
   const [currentStage, setCurrentStage] = useState<CustomsStage>(initialStage);
   const [isEditing, setIsEditing] = useState(false);
   const [copiedField, setCopiedField] = useState<string | null>(null);
+  const [isPending, startTransition] = useTransition();
 
   const copyToClipboard = (text: string, field: string) => {
+    if (!text) return;
     navigator.clipboard.writeText(text);
     setCopiedField(field);
     setTimeout(() => setCopiedField(null), 2000);
   };
 
-  const getStageIndex = (stage: CustomsStage) => {
-    return CUSTOMS_STAGES.findIndex(s => s.id === stage);
+  const handleToggleEdit = () => {
+    if (!isEditing) {
+      setIsEditing(true);
+      return;
+    }
+
+    startTransition(async () => {
+      const res = await updateCustomsAction({
+        orderNumber,
+        acidNumber,
+        portOfEntry: selectedPort,
+        blNumber,
+        shippingCarrier: initialCarrier,
+        customsStatus: currentStage,
+        locale,
+      });
+
+      if (res.success) {
+        setIsEditing(false);
+        toast({
+          variant: 'success',
+          title: isArabic ? 'تم حفظ بيانات الجمارك والشحن' : 'Customs info saved',
+        });
+      } else {
+        toast({
+          variant: 'error',
+          title: isArabic ? 'تعذر حفظ التعديلات' : 'Failed to save changes',
+          description: res.error,
+        });
+      }
+    });
   };
 
-  const currentIdx = getStageIndex(currentStage);
+  const currentIdx = CUSTOMS_STAGES.findIndex((s) => s.id === currentStage);
 
   return (
-    <div className={cn(
-      "bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-6 shadow-sm",
-      isArabic ? "font-cairo" : ""
-    )}>
+    <div
+      className={cn(
+        'bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-6 shadow-sm',
+        isArabic ? 'font-cairo' : ''
+      )}
+    >
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-5 border-b border-slate-100 dark:border-slate-800">
         <div className="flex items-center gap-3">
@@ -108,18 +161,20 @@ export function CustomsTrackerCard({
             <Anchor className="w-6 h-6" />
           </div>
           <div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <h3 className="font-bold text-slate-900 dark:text-white text-lg">
-                {isArabic ? 'تتبع الشحن والجمارك المصرية (منظومة نافذة - ACID)' : 'Egyptian Customs & Nafeza ACID Tracker'}
+                {isArabic
+                  ? 'تتبع الشحن والجمارك المصرية (منظومة نافذة - ACID)'
+                  : 'Egyptian Customs & Nafeza ACID Tracker'}
               </h3>
               <span className="bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300 text-xs px-2.5 py-0.5 rounded-full font-bold">
                 قانون 207 لسنة 2020
               </span>
             </div>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              {isArabic 
-                ? 'نظام التسجيل المسبق للشحنات وإجراءات المطابقة قبل الإفراج عن الحاويات'
-                : 'Advance Cargo Information (ACI) & pre-clearance pipeline'}
+              {isArabic
+                ? `نظام التسجيل المسبق للشحنات للأوردر ${orderNumber}`
+                : `Advance Cargo Information (ACI) pipeline for ${orderNumber}`}
             </p>
           </div>
         </div>
@@ -127,13 +182,18 @@ export function CustomsTrackerCard({
         <Button
           variant="secondary"
           size="sm"
-          onClick={() => setIsEditing(!isEditing)}
+          loading={isPending}
+          onClick={handleToggleEdit}
           className="text-xs self-start sm:self-auto gap-1.5"
         >
           <Edit3 className="w-3.5 h-3.5" />
-          {isEditing 
-            ? (isArabic ? 'حفظ التعديلات' : 'Save Changes') 
-            : (isArabic ? 'تعديل بيانات القيد' : 'Edit Customs Info')}
+          {isEditing
+            ? isArabic
+              ? 'حفظ التعديلات'
+              : 'Save Changes'
+            : isArabic
+            ? 'تعديل بيانات القيد'
+            : 'Edit Customs Info'}
         </Button>
       </div>
 
@@ -148,26 +208,33 @@ export function CustomsTrackerCard({
             <Input
               value={acidNumber}
               onChange={(e) => setAcidNumber(e.target.value)}
+              placeholder="19-digit ACID"
               className="text-sm font-mono h-8 bg-white dark:bg-slate-800"
             />
           ) : (
             <div className="flex items-center justify-between">
               <span className="font-mono font-bold text-slate-900 dark:text-white text-sm">
-                {acidNumber}
+                {acidNumber || (isArabic ? 'قيد الإصدار' : 'Pending')}
               </span>
-              <button
-                type="button"
-                onClick={() => copyToClipboard(acidNumber, 'acid')}
-                className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1"
-                title="Copy ACID"
-              >
-                {copiedField === 'acid' ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
-              </button>
+              {acidNumber && (
+                <button
+                  type="button"
+                  onClick={() => copyToClipboard(acidNumber, 'acid')}
+                  className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1"
+                  title="Copy ACID"
+                >
+                  {copiedField === 'acid' ? (
+                    <Check className="w-3.5 h-3.5 text-emerald-500" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5" />
+                  )}
+                </button>
+              )}
             </div>
           )}
           <span className="text-[10px] text-emerald-600 dark:text-emerald-400 flex items-center gap-1 mt-1 font-medium">
             <CheckCircle2 className="w-3 h-3" />
-            {isArabic ? 'معتمد عبر منصة نافذة' : 'Verified via Nafeza Egypt'}
+            {isArabic ? 'منصة نافذة الجمركية' : 'Nafeza Egypt Customs'}
           </span>
         </div>
 
@@ -182,7 +249,7 @@ export function CustomsTrackerCard({
               onChange={(e) => setSelectedPort(e.target.value)}
               className="w-full h-8 text-xs rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2"
             >
-              {EGYPTIAN_PORTS.map(p => (
+              {EGYPTIAN_PORTS.map((p) => (
                 <option key={p.value} value={p.value}>
                   {isArabic ? p.labelAr : p.labelEn}
                 </option>
@@ -192,12 +259,14 @@ export function CustomsTrackerCard({
             <div className="flex items-center gap-1.5 text-slate-900 dark:text-white font-bold text-sm">
               <Anchor className="w-4 h-4 text-blue-500" />
               <span>
-                {EGYPTIAN_PORTS.find(p => p.value === selectedPort)?.[isArabic ? 'labelAr' : 'labelEn']}
+                {EGYPTIAN_PORTS.find((p) => p.value === selectedPort)?.[
+                  isArabic ? 'labelAr' : 'labelEn'
+                ] || selectedPort}
               </span>
             </div>
           )}
           <span className="text-[10px] text-slate-400 mt-1 block">
-            {isArabic ? 'حاوية 40 قدم عالية السعة (FCL)' : '1x 40ft High Cube FCL'}
+            {isArabic ? 'شحن بحري / جوي' : 'Ocean / Air Freight'}
           </span>
         </div>
 
@@ -210,21 +279,28 @@ export function CustomsTrackerCard({
             <Input
               value={blNumber}
               onChange={(e) => setBlNumber(e.target.value)}
+              placeholder="B/L Number"
               className="text-sm font-mono h-8 bg-white dark:bg-slate-800"
             />
           ) : (
             <div className="flex items-center justify-between">
               <span className="font-mono font-bold text-slate-900 dark:text-white text-sm">
-                {blNumber}
+                {blNumber || (isArabic ? 'قيد الإصدار' : 'Pending')}
               </span>
-              <button
-                type="button"
-                onClick={() => copyToClipboard(blNumber, 'bl')}
-                className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1"
-                title="Copy B/L"
-              >
-                {copiedField === 'bl' ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
-              </button>
+              {blNumber && (
+                <button
+                  type="button"
+                  onClick={() => copyToClipboard(blNumber, 'bl')}
+                  className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1"
+                  title="Copy B/L"
+                >
+                  {copiedField === 'bl' ? (
+                    <Check className="w-3.5 h-3.5 text-emerald-500" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5" />
+                  )}
+                </button>
+              )}
             </div>
           )}
           <span className="text-[10px] text-blue-600 dark:text-blue-400 flex items-center gap-1 mt-1 font-medium">
@@ -241,7 +317,6 @@ export function CustomsTrackerCard({
         </h4>
 
         <div className="relative">
-          {/* Connector Line */}
           <div className="hidden sm:block absolute top-1/2 left-0 right-0 h-1 bg-slate-200 dark:bg-slate-800 -translate-y-1/2 z-0" />
 
           <div className="grid grid-cols-1 sm:grid-cols-5 gap-3 relative z-10">
@@ -254,23 +329,25 @@ export function CustomsTrackerCard({
                   key={stage.id}
                   onClick={() => isEditing && setCurrentStage(stage.id)}
                   className={cn(
-                    "p-3 rounded-xl border text-center transition-all flex flex-col items-center justify-center",
-                    isEditing ? "cursor-pointer hover:border-blue-400" : "",
+                    'p-3 rounded-xl border text-center transition-all flex flex-col items-center justify-center',
+                    isEditing ? 'cursor-pointer hover:border-blue-400' : '',
                     isCurrent
-                      ? "bg-blue-50 dark:bg-blue-950/80 border-blue-500 text-blue-900 dark:text-blue-200 shadow-sm"
+                      ? 'bg-blue-50 dark:bg-blue-950/80 border-blue-500 text-blue-900 dark:text-blue-200 shadow-sm'
                       : isPassed
-                      ? "bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-800 text-emerald-900 dark:text-emerald-300"
-                      : "bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-400"
+                      ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-800 text-emerald-900 dark:text-emerald-300'
+                      : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-400'
                   )}
                 >
-                  <div className={cn(
-                    "w-8 h-8 rounded-full flex items-center justify-center mb-2 font-bold text-xs",
-                    isCurrent
-                      ? "bg-blue-600 text-white animate-pulse"
-                      : isPassed
-                      ? "bg-emerald-600 text-white"
-                      : "bg-slate-200 dark:bg-slate-800 text-slate-500"
-                  )}>
+                  <div
+                    className={cn(
+                      'w-8 h-8 rounded-full flex items-center justify-center mb-2 font-bold text-xs',
+                      isCurrent
+                        ? 'bg-blue-600 text-white animate-pulse'
+                        : isPassed
+                        ? 'bg-emerald-600 text-white'
+                        : 'bg-slate-200 dark:bg-slate-800 text-slate-500'
+                    )}
+                  >
                     {isPassed ? <Check className="w-4 h-4" /> : idx + 1}
                   </div>
 
@@ -292,9 +369,9 @@ export function CustomsTrackerCard({
         <div className="flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400">
           <ShieldCheck className="w-4 h-4" />
           <span>
-            {isArabic 
-              ? 'ضمان مرسى: لا يتم تحويل دفعة المصنع المتبقية (70%) إلا بعد اجتياز فحص الجمارك والرقابة على الصادرات والواردات.'
-              : 'Marsa Escrow Guarantee: Remaining 70% balance is released only after passing customs and GOEIC clearance.'}
+            {isArabic
+              ? 'ضمان مرسى: لا يتم تحويل دفعة المصنع المتبقية (70%) إلا بعد اجتياز فحص الجودة والمطابقة.'
+              : 'Marsa Escrow Guarantee: Remaining 70% balance is released only after inspection and compliance approval.'}
           </span>
         </div>
 

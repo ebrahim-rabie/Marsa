@@ -1,17 +1,18 @@
 'use client';
 
 import { useState } from 'react';
-import { MessageSquare, FileText, ShieldCheck, Printer, Sparkles, AlertCircle } from 'lucide-react';
+import { MessageSquare, FileText, ShieldCheck, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { OrderChatDrawer } from '@/components/features/chat/order-chat-drawer';
 import Link from 'next/link';
-import { cn } from '@/lib/utils';
-import { DEFAULT_FX_RATES, formatCurrency, convertCurrency } from '@/lib/currency';
+import { DEFAULT_FX_RATES, convertCurrency } from '@/lib/currency';
+import type { ChatMessage } from '@/types/chat';
 
 interface OrderInteractiveClientProps {
   orderNumber: string;
   supplierName: string;
   orderValueUsd: number;
+  initialMessages?: ChatMessage[];
   locale: string;
 }
 
@@ -19,6 +20,7 @@ export function OrderInteractiveClient({
   orderNumber,
   supplierName,
   orderValueUsd,
+  initialMessages,
   locale,
 }: OrderInteractiveClientProps) {
   const isArabic = locale === 'ar';
@@ -40,7 +42,7 @@ export function OrderInteractiveClient({
               {isArabic ? 'أدوات إدارة الصفقة الفورية' : 'Live Deal Management Suite'}
             </h4>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              {isArabic 
+              {isArabic
                 ? 'شات مترجم فورياً للصينية، واستخراج أوامر التوريد وشهادات الضمان'
                 : 'Instant Chinese-translated chat, official Purchase Order & Escrow PDF'}
             </p>
@@ -54,7 +56,9 @@ export function OrderInteractiveClient({
             className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs gap-1.5 shadow-sm"
           >
             <MessageSquare className="w-3.5 h-3.5" />
-            <span>{isArabic ? 'محادثة المصنع (ترجمة فورية 🇨🇳)' : 'Chat with Factory (Live AI 🇨🇳)'}</span>
+            <span>
+              {isArabic ? 'محادثة المصنع (ترجمة فورية 🇨🇳)' : 'Chat with Factory (Live 🇨🇳)'}
+            </span>
           </Button>
 
           {/* Download PO */}
@@ -120,6 +124,7 @@ export function OrderInteractiveClient({
         partnerName={supplierName}
         partnerRole="supplier"
         currentRole="buyer"
+        initialMessages={initialMessages}
         locale={locale}
       />
     </>

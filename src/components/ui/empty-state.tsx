@@ -6,6 +6,7 @@ export interface EmptyStateProps extends React.HTMLAttributes<HTMLDivElement> {
   icon?: React.ReactNode;
   title: string;
   description?: string;
+  action?: React.ReactNode;
   actionLabel?: string;
   onAction?: () => void;
 }
@@ -17,6 +18,7 @@ export function EmptyState({
   icon,
   title,
   description,
+  action,
   actionLabel,
   onAction,
   className,
@@ -39,10 +41,15 @@ export function EmptyState({
       {description && (
         <p className="text-sm text-[#465A60] max-w-sm mb-6">{description}</p>
       )}
-      {actionLabel && onAction && (
-        <Button variant="primary" onClick={onAction}>
-          {actionLabel}
-        </Button>
+      {action ? (
+        action
+      ) : (
+        actionLabel &&
+        onAction && (
+          <Button variant="primary" onClick={onAction}>
+            {actionLabel}
+          </Button>
+        )
       )}
     </div>
   );
