@@ -49,6 +49,9 @@ export function Nav() {
               <Link href={`/${locale}/suppliers`} className="hover:text-[#F2B01E] transition-colors">
                 {t('suppliers', { fallback: isAr ? 'دليل المصانع' : 'Suppliers' })}
               </Link>
+              <Link href={`/${locale}/calculator`} className="hover:text-[#F2B01E] transition-colors">
+                {isAr ? 'حاسبة الجمارك' : 'Cost Calculator'}
+              </Link>
               <Link href={`/${locale}/about`} className="hover:text-[#F2B01E] transition-colors">
                 {t('about', { fallback: isAr ? 'عن مرسى' : 'About Marsa' })}
               </Link>
@@ -142,6 +145,9 @@ export function Nav() {
               </Link>
               <Link href={`/${locale}/suppliers`} onClick={toggleMenu} className="py-2 hover:text-[#F2B01E]">
                 {isAr ? 'دليل المصانع الموثّقة' : 'Verified Suppliers'}
+              </Link>
+              <Link href={`/${locale}/calculator`} onClick={toggleMenu} className="py-2 hover:text-[#F2B01E]">
+                {isAr ? 'حاسبة تكلفة الاستيراد والجمارك' : 'Landed-Cost Calculator'}
               </Link>
               <Link href={`/${locale}/about`} onClick={toggleMenu} className="py-2 hover:text-[#F2B01E]">
                 {isAr ? 'عن مرسى' : 'About Marsa'}

@@ -5,7 +5,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
   const currentDate = new Date();
 
   const locales = ['ar', 'en'];
-  const routes = ['', '/suppliers', '/request/new'];
+  const routes = ['', '/suppliers', '/calculator', '/request/new', '/about', '/terms'];
 
   const sitemapEntries: MetadataRoute.Sitemap = [];
 
