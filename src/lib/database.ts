@@ -6,9 +6,13 @@ import type {
   User,
   Company,
   Supplier,
+  SupplierVerification,
   BuyRequest,
   BuyRequestStatus,
+  Quote,
   Order,
+  OrderStage,
+  InspectionReport,
   OrderMessage,
   Review,
   Dispute,
@@ -20,11 +24,48 @@ import type {
 export * from '@/types/database';
 export { createBrowserClient, createServerSupabaseClient, createSupabaseAdminClient };
 
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function isValidUuid(value: string): boolean {
+  return UUID_REGEX.test(value);
+}
+
+function hasPublicSupabaseEnv(): boolean {
+  return Boolean(
+    process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+  );
+}
+
 // ==========================================
 // 1. User & Company Repository
 // ==========================================
 
+export async function getCurrentAuthContext(): Promise<{
+  userId: string;
+  email: string | null;
+  profile: User | null;
+} | null> {
+  if (!hasPublicSupabaseEnv()) return null;
+  try {
+    const supabase = await createServerSupabaseClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user) return null;
+    const profile = await getUserProfile(user.id);
+    return {
+      userId: user.id,
+      email: user.email ?? null,
+      profile,
+    };
+  } catch {
+    return null;
+  }
+}
+
 export async function getUserProfile(userId: string): Promise<User | null> {
+  if (!hasPublicSupabaseEnv() || !isValidUuid(userId)) return null;
   const supabase = await createServerSupabaseClient();
   const { data, error } = await supabase
     .from('users')
@@ -79,9 +120,9 @@ export async function createBuyRequestRecord(
 ): Promise<{ success: boolean; data?: BuyRequest; requestNumber?: string; error?: string }> {
   try {
     const adminClient = createSupabaseAdminClient();
-    
-    // Auto-generate human-readable RFQ number if omitted
-    const requestNumber = rfq.request_number || `RFQ-${Math.floor(1000 + Math.random() * 9000)}`;
+
+    const requestNumber =
+      rfq.request_number || `RFQ-${Math.floor(1000 + Math.random() * 9000)}`;
     const payload = {
       ...rfq,
       request_number: requestNumber,
@@ -110,8 +151,12 @@ export async function getBuyRequests(options?: {
   status?: BuyRequestStatus;
   limit?: number;
 }): Promise<BuyRequest[]> {
+  if (!hasPublicSupabaseEnv()) return [];
   const supabase = await createServerSupabaseClient();
-  let query = supabase.from('buy_requests').select('*');
+  let query = supabase
+    .from('buy_requests')
+    .select('*')
+    .order('created_at', { ascending: false });
 
   if (options?.buyerId) query = query.eq('buyer_id', options.buyerId);
   if (options?.status) query = query.eq('status', options.status);
@@ -125,6 +170,22 @@ export async function getBuyRequests(options?: {
 // ==========================================
 // 3. Suppliers & Verification Repository
 // ==========================================
+
+export interface PublicSupplierRecord {
+  supplier: Supplier;
+  company: Company | null;
+}
+
+export interface PublicSupplierProfileData {
+  supplier: Supplier;
+  company: Company | null;
+  reviews: Array<{
+    review: Review;
+    orderNumber: string | null;
+    reviewerName: string;
+  }>;
+  verifications: SupplierVerification[];
+}
 
 export async function createSupplierRecord(
   supplier: Database['public']['Tables']['suppliers']['Insert']
@@ -148,8 +209,14 @@ export async function getSuppliersList(options?: {
   minLevel?: number;
   limit?: number;
 }): Promise<Supplier[]> {
+  if (!hasPublicSupabaseEnv()) return [];
   const supabase = await createServerSupabaseClient();
-  let query = supabase.from('suppliers').select('*');
+  let query = supabase
+    .from('suppliers')
+    .select('*')
+    .order('verification_level', { ascending: false })
+    .order('avg_rating', { ascending: false })
+    .order('total_deals', { ascending: false });
 
   if (options?.activeOnly ?? true) query = query.eq('active', true);
   if (options?.minLevel) query = query.gte('verification_level', options.minLevel);
@@ -160,7 +227,34 @@ export async function getSuppliersList(options?: {
   return data;
 }
 
+export async function getPublicSuppliers(): Promise<PublicSupplierRecord[]> {
+  if (!hasPublicSupabaseEnv()) return [];
+  try {
+    const supabase = await createServerSupabaseClient();
+    const suppliers = await getSuppliersList({ activeOnly: true });
+    if (suppliers.length === 0) return [];
+
+    const companyIds = Array.from(new Set(suppliers.map((s) => s.company_id)));
+    const { data: companies } = await supabase
+      .from('companies')
+      .select('*')
+      .in('id', companyIds);
+
+    const companyMap = new Map<string, Company>(
+      (companies || []).map((c) => [c.id, c])
+    );
+
+    return suppliers.map((supplier) => ({
+      supplier,
+      company: companyMap.get(supplier.company_id) ?? null,
+    }));
+  } catch {
+    return [];
+  }
+}
+
 export async function getSupplierById(id: string): Promise<Supplier | null> {
+  if (!hasPublicSupabaseEnv() || !isValidUuid(id)) return null;
   const supabase = await createServerSupabaseClient();
   const { data, error } = await supabase
     .from('suppliers')
@@ -172,11 +266,53 @@ export async function getSupplierById(id: string): Promise<Supplier | null> {
   return data;
 }
 
+export async function getPublicSupplierProfile(
+  id: string
+): Promise<PublicSupplierProfileData | null> {
+  if (!hasPublicSupabaseEnv() || !isValidUuid(id)) return null;
+  try {
+    const supabase = await createServerSupabaseClient();
+    const supplier = await getSupplierById(id);
+    if (!supplier) return null;
+
+    const [{ data: company }, { data: reviews }, { data: verifications }] =
+      await Promise.all([
+        supabase.from('companies').select('*').eq('id', supplier.company_id).maybeSingle(),
+        supabase
+          .from('reviews')
+          .select('*')
+          .eq('supplier_id', supplier.id)
+          .order('created_at', { ascending: false }),
+        supabase
+          .from('supplier_verifications')
+          .select('*')
+          .eq('supplier_id', supplier.id)
+          .order('created_at', { ascending: false }),
+      ]);
+
+    const reviewList = reviews || [];
+
+    return {
+      supplier,
+      company: company ?? null,
+      reviews: reviewList.map((review) => ({
+        review,
+        orderNumber: null,
+        reviewerName: 'Verified Marsa Buyer',
+      })),
+      verifications: verifications || [],
+    };
+  } catch {
+    return null;
+  }
+}
+
 // ==========================================
 // 4. Orders, Escrow & Stages Repository
 // ==========================================
 
 export async function getOrderByNumber(orderNumber: string): Promise<Order | null> {
+  if (!hasPublicSupabaseEnv()) return null;
   const supabase = await createServerSupabaseClient();
   const { data, error } = await supabase
     .from('orders')
@@ -204,6 +340,97 @@ export async function getOrderByNumberAdmin(orderNumber: string): Promise<Order 
   return data;
 }
 
+export interface OrderDetailData {
+  order: Order;
+  buyRequest: BuyRequest | null;
+  quote: Quote | null;
+  buyerCompany: Company | null;
+  supplier: Supplier | null;
+  supplierCompany: Company | null;
+  stages: OrderStage[];
+  latestInspection: InspectionReport | null;
+  messages: OrderMessage[];
+  payments: Payment[];
+}
+
+export async function getOrderDetailByNumber(
+  orderNumber: string
+): Promise<OrderDetailData | null> {
+  if (!hasPublicSupabaseEnv()) return null;
+  try {
+    const supabase = await createServerSupabaseClient();
+    const order = await getOrderByNumber(orderNumber);
+    if (!order) return null;
+
+    const [
+      { data: buyRequest },
+      { data: quote },
+      { data: supplier },
+      { data: stages },
+      { data: inspections },
+      { data: messages },
+      { data: payments },
+    ] = await Promise.all([
+      supabase.from('buy_requests').select('*').eq('id', order.buy_request_id).maybeSingle(),
+      supabase.from('quotes').select('*').eq('id', order.quote_id).maybeSingle(),
+      supabase.from('suppliers').select('*').eq('id', order.supplier_id).maybeSingle(),
+      supabase
+        .from('order_stages')
+        .select('*')
+        .eq('order_id', order.id)
+        .order('stage', { ascending: true }),
+      supabase
+        .from('inspection_reports')
+        .select('*')
+        .eq('order_id', order.id)
+        .order('inspection_date', { ascending: false })
+        .limit(1),
+      supabase
+        .from('order_messages')
+        .select('*')
+        .eq('order_id', order.id)
+        .order('created_at', { ascending: true }),
+      supabase
+        .from('payments')
+        .select('*')
+        .eq('order_id', order.id)
+        .order('created_at', { ascending: false }),
+    ]);
+
+    const companyIds: string[] = [];
+    if (supplier?.company_id) companyIds.push(supplier.company_id);
+    if (buyRequest?.company_id) companyIds.push(buyRequest.company_id);
+
+    const companyMap = new Map<string, Company>();
+    if (companyIds.length > 0) {
+      const { data: companies } = await supabase
+        .from('companies')
+        .select('*')
+        .in('id', Array.from(new Set(companyIds)));
+      (companies || []).forEach((c) => companyMap.set(c.id, c));
+    }
+
+    return {
+      order,
+      buyRequest: buyRequest ?? null,
+      quote: quote ?? null,
+      buyerCompany: buyRequest?.company_id
+        ? (companyMap.get(buyRequest.company_id) ?? null)
+        : null,
+      supplier: supplier ?? null,
+      supplierCompany: supplier?.company_id
+        ? (companyMap.get(supplier.company_id) ?? null)
+        : null,
+      stages: stages || [],
+      latestInspection: inspections?.[0] ?? null,
+      messages: messages || [],
+      payments: payments || [],
+    };
+  } catch {
+    return null;
+  }
+}
+
 export async function updateOrderPaymentState(
   orderNumber: string,
   params: {
@@ -219,7 +446,8 @@ export async function updateOrderPaymentState(
 
   if (params.depositPaid !== undefined) updatePayload.deposit_paid = params.depositPaid;
   if (params.stage !== undefined) updatePayload.current_stage = params.stage;
-  if (params.balanceReleased !== undefined) updatePayload.balance_released = params.balanceReleased;
+  if (params.balanceReleased !== undefined)
+    updatePayload.balance_released = params.balanceReleased;
 
   const { error } = await adminClient
     .from('orders')
@@ -250,11 +478,15 @@ export async function updateOrderCustomsInfo(
   };
 
   if (customsData.acidNumber !== undefined) updatePayload.acid_number = customsData.acidNumber;
-  if (customsData.portOfEntry !== undefined) updatePayload.port_of_entry = customsData.portOfEntry;
+  if (customsData.portOfEntry !== undefined)
+    updatePayload.port_of_entry = customsData.portOfEntry;
   if (customsData.blNumber !== undefined) updatePayload.bl_number = customsData.blNumber;
-  if (customsData.shippingCarrier !== undefined) updatePayload.shipping_carrier = customsData.shippingCarrier;
-  if (customsData.customsStatus !== undefined) updatePayload.customs_status = customsData.customsStatus;
-  if (customsData.fxRatesSnapshot !== undefined) updatePayload.fx_rates_snapshot = customsData.fxRatesSnapshot;
+  if (customsData.shippingCarrier !== undefined)
+    updatePayload.shipping_carrier = customsData.shippingCarrier;
+  if (customsData.customsStatus !== undefined)
+    updatePayload.customs_status = customsData.customsStatus;
+  if (customsData.fxRatesSnapshot !== undefined)
+    updatePayload.fx_rates_snapshot = customsData.fxRatesSnapshot;
 
   const { error } = await adminClient
     .from('orders')
@@ -269,7 +501,390 @@ export async function updateOrderCustomsInfo(
 }
 
 // ==========================================
-// 5. Payments Repository
+// 5. Dashboard Composite Queries (Buyer / Supplier / Admin)
+// ==========================================
+
+export interface EnrichedQuoteItem {
+  quote: Quote;
+  supplier: Supplier | null;
+  company: Company | null;
+}
+
+export interface BuyerDashboardData {
+  activeRequestsCount: number;
+  quotesReadyCount: number;
+  inProgressOrdersCount: number;
+  completedDealsCount: number;
+  activeOrder: {
+    order: Order;
+    productName: string;
+    supplierName: string;
+    supplierCountry: string;
+  } | null;
+  comparisonRfq: {
+    rfq: BuyRequest;
+    quotes: EnrichedQuoteItem[];
+  } | null;
+}
+
+export async function getBuyerDashboardData(userId: string): Promise<BuyerDashboardData> {
+  const empty: BuyerDashboardData = {
+    activeRequestsCount: 0,
+    quotesReadyCount: 0,
+    inProgressOrdersCount: 0,
+    completedDealsCount: 0,
+    activeOrder: null,
+    comparisonRfq: null,
+  };
+  if (!hasPublicSupabaseEnv() || !isValidUuid(userId)) return empty;
+
+  try {
+    const supabase = await createServerSupabaseClient();
+    const [{ data: requests }, { data: orders }] = await Promise.all([
+      supabase
+        .from('buy_requests')
+        .select('*')
+        .eq('buyer_id', userId)
+        .order('created_at', { ascending: false }),
+      supabase
+        .from('orders')
+        .select('*')
+        .eq('buyer_id', userId)
+        .order('created_at', { ascending: false }),
+    ]);
+
+    const rfqList = requests || [];
+    const orderList = orders || [];
+
+    const rfqIds = rfqList.map((r) => r.id);
+    const { data: quotes } =
+      rfqIds.length > 0
+        ? await supabase
+            .from('quotes')
+            .select('*')
+            .in('buy_request_id', rfqIds)
+            .order('estimated_total', { ascending: true })
+        : { data: [] as Quote[] };
+
+    const quoteList = quotes || [];
+
+    const supplierIds = Array.from(
+      new Set([
+        ...orderList.map((o) => o.supplier_id),
+        ...quoteList.map((q) => q.supplier_id),
+      ])
+    );
+
+    const supplierMap = new Map<string, Supplier>();
+    const companyMap = new Map<string, Company>();
+
+    if (supplierIds.length > 0) {
+      const { data: suppliers } = await supabase
+        .from('suppliers')
+        .select('*')
+        .in('id', supplierIds);
+      (suppliers || []).forEach((s) => supplierMap.set(s.id, s));
+
+      const companyIds = Array.from(
+        new Set((suppliers || []).map((s) => s.company_id))
+      );
+      if (companyIds.length > 0) {
+        const { data: companies } = await supabase
+          .from('companies')
+          .select('*')
+          .in('id', companyIds);
+        (companies || []).forEach((c) => companyMap.set(c.id, c));
+      }
+    }
+
+    const rfqMap = new Map<string, BuyRequest>(rfqList.map((r) => [r.id, r]));
+    const activeOrders = orderList.filter((o) => o.status === 'active' || o.status === 'disputed');
+    const completedOrders = orderList.filter((o) => o.status === 'completed');
+
+    let activeOrder: BuyerDashboardData['activeOrder'] = null;
+    if (activeOrders[0]) {
+      const ord = activeOrders[0];
+      const rfq = rfqMap.get(ord.buy_request_id);
+      const sup = supplierMap.get(ord.supplier_id);
+      const comp = sup ? companyMap.get(sup.company_id) : undefined;
+      activeOrder = {
+        order: ord,
+        productName: rfq?.product_name || ord.order_number || 'Active Order',
+        supplierName: comp?.name || 'Verified Marsa Factory',
+        supplierCountry: comp?.country || 'CN',
+      };
+    }
+
+    // Pick first open RFQ that has quotes for the side-by-side comparison table
+    let comparisonRfq: BuyerDashboardData['comparisonRfq'] = null;
+    for (const rfq of rfqList) {
+      if (rfq.status === 'cancelled' || rfq.status === 'expired') continue;
+      const rfqQuotes = quoteList.filter(
+        (q) => q.buy_request_id === rfq.id && q.status === 'pending'
+      );
+      if (rfqQuotes.length > 0) {
+        comparisonRfq = {
+          rfq,
+          quotes: rfqQuotes.map((q) => {
+            const sup = supplierMap.get(q.supplier_id) ?? null;
+            const comp = sup ? (companyMap.get(sup.company_id) ?? null) : null;
+            return { quote: q, supplier: sup, company: comp };
+          }),
+        };
+        break;
+      }
+    }
+
+    return {
+      activeRequestsCount: rfqList.filter(
+        (r) => !['accepted', 'expired', 'cancelled'].includes(r.status)
+      ).length,
+      quotesReadyCount: quoteList.filter((q) => q.status === 'pending').length,
+      inProgressOrdersCount: activeOrders.length,
+      completedDealsCount: completedOrders.length,
+      activeOrder,
+      comparisonRfq,
+    };
+  } catch {
+    return empty;
+  }
+}
+
+export interface SupplierPortalData {
+  supplier: Supplier | null;
+  company: Company | null;
+  verifications: SupplierVerification[];
+  matchingRfqs: BuyRequest[];
+  activeOrders: Array<{
+    order: Order;
+    productName: string;
+    buyerName: string;
+  }>;
+}
+
+export async function getSupplierPortalData(userId: string): Promise<SupplierPortalData> {
+  const empty: SupplierPortalData = {
+    supplier: null,
+    company: null,
+    verifications: [],
+    matchingRfqs: [],
+    activeOrders: [],
+  };
+  if (!hasPublicSupabaseEnv() || !isValidUuid(userId)) return empty;
+
+  try {
+    const supabase = await createServerSupabaseClient();
+    const profile = await getUserProfile(userId);
+    if (!profile?.company_id) return empty;
+
+    const [{ data: company }, { data: supplier }] = await Promise.all([
+      supabase.from('companies').select('*').eq('id', profile.company_id).maybeSingle(),
+      supabase.from('suppliers').select('*').eq('company_id', profile.company_id).maybeSingle(),
+    ]);
+
+    if (!supplier) {
+      return { ...empty, company: company ?? null };
+    }
+
+    const [{ data: verifications }, { data: rfqs }, { data: orders }] = await Promise.all([
+      supabase
+        .from('supplier_verifications')
+        .select('*')
+        .eq('supplier_id', supplier.id)
+        .order('created_at', { ascending: false }),
+      supabase
+        .from('buy_requests')
+        .select('*')
+        .in('status', ['sourcing', 'quotes_ready'])
+        .order('created_at', { ascending: false })
+        .limit(10),
+      supabase
+        .from('orders')
+        .select('*')
+        .eq('supplier_id', supplier.id)
+        .in('status', ['active', 'disputed'])
+        .order('created_at', { ascending: false })
+        .limit(10),
+    ]);
+
+    const orderList = orders || [];
+    const rfqIds = Array.from(new Set(orderList.map((o) => o.buy_request_id)));
+    const rfqMap = new Map<string, BuyRequest>();
+    if (rfqIds.length > 0) {
+      const { data: orderRfqs } = await supabase
+        .from('buy_requests')
+        .select('*')
+        .in('id', rfqIds);
+      (orderRfqs || []).forEach((r) => rfqMap.set(r.id, r));
+    }
+
+    return {
+      supplier,
+      company: company ?? null,
+      verifications: verifications || [],
+      matchingRfqs: rfqs || [],
+      activeOrders: orderList.map((order) => {
+        const rfq = rfqMap.get(order.buy_request_id);
+        return {
+          order,
+          productName: rfq?.product_name || order.order_number || 'Order',
+          buyerName: rfq?.contact_company || rfq?.contact_name || 'Egyptian Buyer',
+        };
+      }),
+    };
+  } catch {
+    return empty;
+  }
+}
+
+export interface AdminDashboardData {
+  totalGmv: number;
+  activeDealsCount: number;
+  sourcingPipelineCount: number;
+  preShipmentInspectionsCount: number;
+  totalCommission: number;
+  stageCounts: number[];
+  orders: Array<{
+    order: Order;
+    productName: string;
+    buyerName: string;
+    supplierName: string;
+    supplierCountry: string;
+  }>;
+  openDisputes: Array<{
+    dispute: Dispute;
+    orderNumber: string;
+    frozenBalance: number;
+  }>;
+}
+
+export async function getAdminDashboardData(): Promise<AdminDashboardData> {
+  const empty: AdminDashboardData = {
+    totalGmv: 0,
+    activeDealsCount: 0,
+    sourcingPipelineCount: 0,
+    preShipmentInspectionsCount: 0,
+    totalCommission: 0,
+    stageCounts: [0, 0, 0, 0, 0, 0, 0],
+    orders: [],
+    openDisputes: [],
+  };
+  if (!hasPublicSupabaseEnv()) return empty;
+
+  try {
+    const supabase = await createServerSupabaseClient();
+    const [{ data: orders }, { data: rfqs }, { data: disputes }] = await Promise.all([
+      supabase.from('orders').select('*').order('created_at', { ascending: false }).limit(50),
+      supabase
+        .from('buy_requests')
+        .select('*')
+        .order('created_at', { ascending: false })
+        .limit(100),
+      supabase
+        .from('disputes')
+        .select('*')
+        .in('status', ['open', 'investigating', 'escalated'])
+        .order('created_at', { ascending: false })
+        .limit(20),
+    ]);
+
+    const orderList = orders || [];
+    const rfqList = rfqs || [];
+    const disputeList = disputes || [];
+
+    const supplierIds = Array.from(new Set(orderList.map((o) => o.supplier_id)));
+    const buyerIds = Array.from(new Set(orderList.map((o) => o.buyer_id)));
+
+    const supplierMap = new Map<string, Supplier>();
+    const companyMap = new Map<string, Company>();
+    const userMap = new Map<string, User>();
+
+    if (supplierIds.length > 0) {
+      const { data: suppliers } = await supabase
+        .from('suppliers')
+        .select('*')
+        .in('id', supplierIds);
+      (suppliers || []).forEach((s) => supplierMap.set(s.id, s));
+
+      const companyIds = Array.from(new Set((suppliers || []).map((s) => s.company_id)));
+      if (companyIds.length > 0) {
+        const { data: companies } = await supabase
+          .from('companies')
+          .select('*')
+          .in('id', companyIds);
+        (companies || []).forEach((c) => companyMap.set(c.id, c));
+      }
+    }
+
+    if (buyerIds.length > 0) {
+      const { data: users } = await supabase.from('users').select('*').in('id', buyerIds);
+      (users || []).forEach((u) => userMap.set(u.id, u));
+    }
+
+    const rfqMap = new Map<string, BuyRequest>(rfqList.map((r) => [r.id, r]));
+    const orderMap = new Map<string, Order>(orderList.map((o) => [o.id, o]));
+
+    const stageCounts = [0, 0, 0, 0, 0, 0, 0];
+    let totalGmv = 0;
+    let totalCommission = 0;
+    let activeDealsCount = 0;
+    let preShipmentInspectionsCount = 0;
+
+    for (const o of orderList) {
+      if (o.status !== 'cancelled') {
+        totalGmv += Number(o.total_value || 0);
+        totalCommission += Number(o.commission_amount || 0);
+      }
+      if (o.status === 'active' || o.status === 'disputed') {
+        activeDealsCount += 1;
+        const idx = Math.min(7, Math.max(1, o.current_stage)) - 1;
+        stageCounts[idx] += 1;
+        if (o.current_stage === 5) preShipmentInspectionsCount += 1;
+      }
+    }
+
+    const sourcingPipelineCount = rfqList.filter((r) =>
+      ['pending', 'sourcing', 'quotes_ready', 'buyer_reviewing'].includes(r.status)
+    ).length;
+
+    return {
+      totalGmv,
+      activeDealsCount,
+      sourcingPipelineCount,
+      preShipmentInspectionsCount,
+      totalCommission,
+      stageCounts,
+      orders: orderList.slice(0, 15).map((order) => {
+        const rfq = rfqMap.get(order.buy_request_id);
+        const buyer = userMap.get(order.buyer_id);
+        const sup = supplierMap.get(order.supplier_id);
+        const comp = sup ? companyMap.get(sup.company_id) : undefined;
+        return {
+          order,
+          productName: rfq?.product_name || order.order_number || 'Order',
+          buyerName: buyer?.full_name || rfq?.contact_company || 'Buyer',
+          supplierName: comp?.name || 'Verified Supplier',
+          supplierCountry: comp?.country || 'CN',
+        };
+      }),
+      openDisputes: disputeList.map((dispute) => {
+        const ord = orderMap.get(dispute.order_id);
+        return {
+          dispute,
+          orderNumber: ord?.order_number || dispute.order_id.slice(0, 8),
+          frozenBalance: Number(
+            ord?.balance_amount ?? (ord ? ord.total_value * 0.7 : 0)
+          ),
+        };
+      }),
+    };
+  } catch {
+    return empty;
+  }
+}
+
+// ==========================================
+// 6. Payments Repository
 // ==========================================
 
 export async function getPaymentByReferenceAdmin(reference: string): Promise<Payment | null> {
@@ -302,7 +917,7 @@ export async function recordPaymentTransaction(
 }
 
 // ==========================================
-// 6. Disputes Repository
+// 7. Disputes Repository
 // ==========================================
 
 export async function createDisputeRecord(
@@ -342,7 +957,7 @@ export async function resolveDisputeRecord(
 }
 
 // ==========================================
-// 7. Reviews Repository
+// 8. Reviews Repository
 // ==========================================
 
 export async function submitReviewRecord(
@@ -363,10 +978,11 @@ export async function submitReviewRecord(
 }
 
 // ==========================================
-// 8. Order Negotiation Messages Repository
+// 9. Order Negotiation Messages Repository
 // ==========================================
 
 export async function getOrderMessages(orderId: string): Promise<OrderMessage[]> {
+  if (!hasPublicSupabaseEnv() || !isValidUuid(orderId)) return [];
   const supabase = await createServerSupabaseClient();
   const { data, error } = await supabase
     .from('order_messages')
@@ -381,8 +997,8 @@ export async function getOrderMessages(orderId: string): Promise<OrderMessage[]>
 export async function sendOrderMessage(
   message: Database['public']['Tables']['order_messages']['Insert']
 ): Promise<OrderMessage | null> {
-  const adminClient = createSupabaseAdminClient();
-  const { data, error } = await adminClient
+  const supabase = await createServerSupabaseClient();
+  const { data, error } = await supabase
     .from('order_messages')
     .insert(message)
     .select('*')
@@ -396,7 +1012,7 @@ export async function sendOrderMessage(
 }
 
 // ==========================================
-// 9. Maintenance / Keepalive
+// 10. Maintenance / Keepalive
 // ==========================================
 
 export async function pingSupabaseKeepalive(): Promise<{
