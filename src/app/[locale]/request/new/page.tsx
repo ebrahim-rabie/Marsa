@@ -179,7 +179,30 @@ export default function BuyRequestForm() {
     setIsSubmitting(true);
     setSubmitError(null);
     try {
-      const result = await insertBuyRequest({ ...formData, locale });
+      const uploadedAttachments: string[] = [];
+      for (const item of images) {
+        try {
+          const uploadBody = new FormData();
+          uploadBody.append('file', item.file);
+          uploadBody.append('bucket', 'rfq-attachments');
+          const res = await fetch('/api/storage/upload', {
+            method: 'POST',
+            body: uploadBody,
+          });
+          if (res.ok) {
+            const payload = (await res.json()) as { storageRef?: string };
+            if (payload.storageRef) uploadedAttachments.push(payload.storageRef);
+          }
+        } catch {
+          // Non-blocking: still submit the RFQ if storage bucket is not provisioned yet
+        }
+      }
+
+      const result = await insertBuyRequest({
+        ...formData,
+        attachments: uploadedAttachments,
+        locale,
+      });
       if (result.success && result.requestNumber) {
         setRequestNumber(result.requestNumber);
         setIsSuccess(true);

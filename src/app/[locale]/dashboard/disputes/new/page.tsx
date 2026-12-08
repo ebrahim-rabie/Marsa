@@ -8,8 +8,9 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Select } from '@/components/ui/select';
+import { FileUploader, type UploadedFileItem } from '@/components/ui/file-uploader';
 import { useToast } from '@/components/ui/toast';
-import { AlertCircle, UploadCloud } from 'lucide-react';
+import { AlertCircle } from 'lucide-react';
 import { createDisputeAction } from '@/app/[locale]/dashboard/actions';
 import type { DisputeType } from '@/types/database';
 
@@ -27,6 +28,7 @@ export default function NewDisputePage() {
   const [orderId, setOrderId] = useState(initialOrder);
   const [reason, setReason] = useState<DisputeType | ''>('');
   const [details, setDetails] = useState('');
+  const [evidenceFiles, setEvidenceFiles] = useState<UploadedFileItem[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -43,6 +45,7 @@ export default function NewDisputePage() {
         orderNumber: orderId,
         type: reason,
         description: details,
+        evidenceUrls: evidenceFiles.map((f) => f.storageRef || f.url),
         locale,
       });
 
@@ -135,18 +138,14 @@ export default function NewDisputePage() {
               />
             </div>
 
-            <div className="space-y-2">
-              <label className="text-sm font-medium text-harbor-petrol">
-                {t('evidence')}
-              </label>
-              <div className="border-2 border-dashed border-gray-300 rounded-md p-8 flex flex-col items-center justify-center text-center hover:bg-gray-50 transition-colors">
-                <UploadCloud className="w-8 h-8 text-steel mb-2" />
-                <p className="text-sm font-medium text-harbor-petrol">{t('uploadPhotos')}</p>
-                <p className="text-xs text-steel mt-1">
-                  SVG, PNG, JPG or PDF (max. 10MB)
-                </p>
-              </div>
-            </div>
+            <FileUploader
+              label={t('evidence')}
+              bucket="dispute-evidence"
+              documentType="other"
+              maxSizeMb={15}
+              onFilesChange={setEvidenceFiles}
+              locale={locale}
+            />
 
             <div className="flex justify-end gap-3 pt-4 border-t border-gray-100">
               <Button type="button" variant="secondary" onClick={() => router.back()}>

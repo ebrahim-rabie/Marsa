@@ -139,6 +139,7 @@ export default async function VerificationCenterPage({
                       ? 'يجب أن يكون التقرير صادراً خلال آخر 12 شهراً بصيغة PDF'
                       : 'Report must be issued within the last 12 months in PDF format'
                   }
+                  documentType="inspection_report"
                   locale={locale}
                 />
               </div>
