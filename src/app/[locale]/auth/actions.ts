@@ -2,12 +2,12 @@
 
 import {
   createServerSupabaseClient,
-  createSupabaseAdminClient,
   getUserProfile,
   createCompanyRecord,
   createUserRecord,
   createSupplierRecord,
 } from '@/lib/database';
+import { isDemoModeEnabledServer } from '@/lib/config';
 import { redirect } from 'next/navigation';
 import { cookies } from 'next/headers';
 
@@ -17,63 +17,89 @@ export interface AuthActionResult {
   redirectTo?: string;
 }
 
+const ALLOWED_DEMO_ROLES = new Set(['buyer', 'supplier', 'admin']);
+
 export async function loginAction(formData: FormData): Promise<AuthActionResult> {
   const email = (formData.get('email') as string)?.trim();
   const password = formData.get('password') as string;
-  const locale = (formData.get('locale') as string) || 'ar';
-  const role = (formData.get('demoRole') as string) || '';
+  const locale = (formData.get('locale') as string) === 'en' ? 'en' : 'ar';
+  const demoRole = (formData.get('demoRole') as string)?.trim() || '';
 
-  // Quick Demo Login Handler
-  if (role) {
-    const cookieStore = await cookies();
-    cookieStore.set('marsa_demo_user', role, { path: '/', maxAge: 60 * 60 * 24 * 7 });
-    if (role === 'admin') {
-      return { success: true, redirectTo: `/${locale}/admin` };
-    } else if (role === 'supplier') {
-      return { success: true, redirectTo: `/${locale}/supplier-portal` };
-    } else {
-      return { success: true, redirectTo: `/${locale}/dashboard` };
+  // Quick Demo Login Handler — strictly gated behind non-production ENABLE_DEMO_MODE=true
+  if (demoRole) {
+    if (!isDemoModeEnabledServer() || !ALLOWED_DEMO_ROLES.has(demoRole)) {
+      return {
+        success: false,
+        error:
+          locale === 'ar'
+            ? 'وضع التجربة السريعة غير مفعل في هذه البيئة'
+            : 'Demo login is disabled in this environment',
+      };
     }
+
+    const cookieStore = await cookies();
+    cookieStore.set('marsa_demo_user', demoRole, {
+      path: '/',
+      maxAge: 60 * 60 * 24 * 7,
+      sameSite: 'lax',
+      httpOnly: false,
+    });
+
+    if (demoRole === 'admin') {
+      return { success: true, redirectTo: `/${locale}/admin` };
+    } else if (demoRole === 'supplier') {
+      return { success: true, redirectTo: `/${locale}/supplier-portal` };
+    }
+    return { success: true, redirectTo: `/${locale}/dashboard` };
   }
 
   if (!email || !password) {
     return {
       success: false,
-      error: locale === 'ar' ? 'يرجى إدخال البريد الإلكتروني وكلمة المرور' : 'Email and password are required',
+      error:
+        locale === 'ar'
+          ? 'يرجى إدخال البريد الإلكتروني وكلمة المرور'
+          : 'Email and password are required',
     };
   }
 
-  // If Supabase is configured, use it
-  if (process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY) {
-    try {
-      const supabase = await createServerSupabaseClient();
-      const { data, error } = await supabase.auth.signInWithPassword({
-        email,
-        password,
-      });
-
-      if (error) {
-        return { success: false, error: error.message };
-      }
-
-      // Check user role from profile
-      const userProfile = await getUserProfile(data.user.id);
-      const userRole = userProfile?.role || 'buyer';
-      let targetPath = `/${locale}/dashboard`;
-      if (userRole === 'admin') targetPath = `/${locale}/admin`;
-      else if (userRole === 'supplier') targetPath = `/${locale}/supplier-portal`;
-
-      return { success: true, redirectTo: targetPath };
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Login failed';
-      return { success: false, error: msg };
-    }
+  if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY) {
+    return {
+      success: false,
+      error:
+        locale === 'ar'
+          ? 'خدمة المصادقة غير مهيأة حالياً. يرجى التواصل مع الدعم الفني.'
+          : 'Authentication service is not configured yet.',
+    };
   }
 
-  // Fallback demo login when credentials not yet set in .env
-  const cookieStore = await cookies();
-  cookieStore.set('marsa_demo_user', 'buyer', { path: '/', maxAge: 60 * 60 * 24 * 7 });
-  return { success: true, redirectTo: `/${locale}/dashboard` };
+  try {
+    const supabase = await createServerSupabaseClient();
+    const { data, error } = await supabase.auth.signInWithPassword({
+      email,
+      password,
+    });
+
+    if (error || !data.user) {
+      return {
+        success: false,
+        error:
+          error?.message ||
+          (locale === 'ar' ? 'بيانات الدخول غير صحيحة' : 'Invalid email or password'),
+      };
+    }
+
+    const userProfile = await getUserProfile(data.user.id);
+    const userRole = userProfile?.role || 'buyer';
+    let targetPath = `/${locale}/dashboard`;
+    if (userRole === 'admin') targetPath = `/${locale}/admin`;
+    else if (userRole === 'supplier') targetPath = `/${locale}/supplier-portal`;
+
+    return { success: true, redirectTo: targetPath };
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : 'Login failed';
+    return { success: false, error: msg };
+  }
 }
 
 export async function registerAction(formData: FormData): Promise<AuthActionResult> {
@@ -82,84 +108,147 @@ export async function registerAction(formData: FormData): Promise<AuthActionResu
   const email = (formData.get('email') as string)?.trim();
   const phone = (formData.get('phone') as string)?.trim();
   const password = formData.get('password') as string;
-  const role = (formData.get('role') as string) || 'buyer';
-  const country = (formData.get('country') as string) || 'EG';
-  const locale = (formData.get('locale') as string) || 'ar';
+  const rawRole = (formData.get('role') as string)?.trim();
+  // Strictly allowlist public signup roles (never allow self-registration as admin/agent)
+  const role: 'buyer' | 'supplier' = rawRole === 'supplier' ? 'supplier' : 'buyer';
+  const rawCountry = (formData.get('country') as string)?.trim();
+  const country: 'EG' | 'CN' = rawCountry === 'CN' ? 'CN' : 'EG';
+  const locale = (formData.get('locale') as string) === 'en' ? 'en' : 'ar';
 
   if (!fullName || !companyName || !email || !password || !phone) {
     return {
       success: false,
-      error: locale === 'ar' ? 'يرجى ملء جميع الحقول الإلزامية' : 'Please fill all required fields',
+      error:
+        locale === 'ar'
+          ? 'يرجى ملء جميع الحقول الإلزامية'
+          : 'Please fill all required fields',
     };
   }
 
-  if (process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY) {
-    try {
-      const supabase = await createServerSupabaseClient();
-      const { data: authData, error: authError } = await supabase.auth.signUp({
-        email,
-        password,
-        options: {
-          data: {
-            full_name: fullName,
-            phone,
-            role,
-          },
-        },
-      });
-
-      if (authError) {
-        return { success: false, error: authError.message };
-      }
-
-      if (authData.user && process.env.SUPABASE_SERVICE_ROLE_KEY) {
-        // Create company
-        const comp = await createCompanyRecord({
-          name: companyName,
-          type: role === 'supplier' ? (country === 'CN' ? 'supplier_cn' : 'supplier_eg') : 'buyer',
-          country,
-          phone,
-        });
-
-        // Create user record
-        await createUserRecord({
-          id: authData.user.id,
-          email,
-          phone,
-          full_name: fullName,
-          role: role as 'buyer' | 'supplier' | 'admin',
-          locale,
-          company_id: comp?.id || null,
-        });
-
-        // If supplier, create supplier entry
-        if (role === 'supplier' && comp?.id) {
-          await createSupplierRecord({
-            company_id: comp.id,
-            verification_level: 0,
-            active: true,
-          });
-        }
-      }
-
-      let dest = `/${locale}/dashboard`;
-      if (role === 'supplier') dest = `/${locale}/supplier-portal`;
-
-      return { success: true, redirectTo: dest };
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Registration failed';
-      return { success: false, error: msg };
-    }
+  if (password.length < 8) {
+    return {
+      success: false,
+      error:
+        locale === 'ar'
+          ? 'يجب أن تتكون كلمة المرور من 8 أحرف على الأقل'
+          : 'Password must be at least 8 characters long',
+    };
   }
 
-  // Sandbox fallback
-  const cookieStore = await cookies();
-  cookieStore.set('marsa_demo_user', role, { path: '/', maxAge: 60 * 60 * 24 * 7 });
-  const dest = role === 'supplier' ? `/${locale}/supplier-portal` : `/${locale}/dashboard`;
-  return { success: true, redirectTo: dest };
+  if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY) {
+    if (isDemoModeEnabledServer()) {
+      const cookieStore = await cookies();
+      cookieStore.set('marsa_demo_user', role, { path: '/', maxAge: 60 * 60 * 24 * 7 });
+      const dest = role === 'supplier' ? `/${locale}/supplier-portal` : `/${locale}/dashboard`;
+      return { success: true, redirectTo: dest };
+    }
+    return {
+      success: false,
+      error:
+        locale === 'ar'
+          ? 'خدمة التسجيل غير مهيأة حالياً. يرجى المحاولة لاحقاً.'
+          : 'Registration service is not configured yet.',
+    };
+  }
+
+  try {
+    const supabase = await createServerSupabaseClient();
+    const { data: authData, error: authError } = await supabase.auth.signUp({
+      email,
+      password,
+      options: {
+        data: {
+          full_name: fullName,
+          phone,
+          role,
+        },
+      },
+    });
+
+    if (authError) {
+      return { success: false, error: authError.message };
+    }
+
+    if (authData.user && process.env.SUPABASE_SERVICE_ROLE_KEY) {
+      const comp = await createCompanyRecord({
+        name: companyName,
+        type: role === 'supplier' ? (country === 'CN' ? 'supplier_cn' : 'supplier_eg') : 'buyer',
+        country,
+        phone,
+      });
+
+      await createUserRecord({
+        id: authData.user.id,
+        email,
+        phone,
+        full_name: fullName,
+        role,
+        locale,
+        company_id: comp?.id || null,
+      });
+
+      if (role === 'supplier' && comp?.id) {
+        await createSupplierRecord({
+          company_id: comp.id,
+          verification_level: 0,
+          active: true,
+        });
+      }
+    }
+
+    const dest = role === 'supplier' ? `/${locale}/supplier-portal` : `/${locale}/dashboard`;
+    return { success: true, redirectTo: dest };
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : 'Registration failed';
+    return { success: false, error: msg };
+  }
+}
+
+export async function resetPasswordAction(formData: FormData): Promise<AuthActionResult> {
+  const email = (formData.get('email') as string)?.trim();
+  const locale = (formData.get('locale') as string) === 'en' ? 'en' : 'ar';
+
+  if (!email) {
+    return {
+      success: false,
+      error:
+        locale === 'ar'
+          ? 'يرجى إدخال البريد الإلكتروني المسجل'
+          : 'Please enter your registered email address',
+    };
+  }
+
+  if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY) {
+    return {
+      success: false,
+      error:
+        locale === 'ar'
+          ? 'خدمة استعادة كلمة المرور غير مهيأة حالياً'
+          : 'Password reset service is not configured yet.',
+    };
+  }
+
+  try {
+    const supabase = await createServerSupabaseClient();
+    const baseUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://marsa.trade';
+    const { error } = await supabase.auth.resetPasswordForEmail(email, {
+      redirectTo: `${baseUrl}/${locale}/auth/login`,
+    });
+
+    if (error) {
+      console.error('Supabase resetPasswordForEmail error:', error.message);
+    }
+
+    // Always return generic success to prevent email enumeration
+    return { success: true };
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : 'Password reset failed';
+    return { success: false, error: msg };
+  }
 }
 
 export async function logoutAction(locale: string = 'ar') {
+  const safeLocale = locale === 'en' ? 'en' : 'ar';
   if (process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY) {
     try {
       const supabase = await createServerSupabaseClient();
@@ -171,14 +260,22 @@ export async function logoutAction(locale: string = 'ar') {
 
   const cookieStore = await cookies();
   cookieStore.delete('marsa_demo_user');
-  redirect(`/${locale}`);
+  redirect(`/${safeLocale}`);
 }
 
-export async function switchRoleAction(role: 'buyer' | 'supplier' | 'admin', locale: string = 'ar') {
+export async function switchRoleAction(
+  role: 'buyer' | 'supplier' | 'admin',
+  locale: string = 'ar'
+) {
+  const safeLocale = locale === 'en' ? 'en' : 'ar';
+  if (!isDemoModeEnabledServer() || !ALLOWED_DEMO_ROLES.has(role)) {
+    redirect(`/${safeLocale}/auth/login`);
+  }
+
   const cookieStore = await cookies();
   cookieStore.set('marsa_demo_user', role, { path: '/', maxAge: 60 * 60 * 24 * 7 });
-  let dest = `/${locale}/dashboard`;
-  if (role === 'supplier') dest = `/${locale}/supplier-portal`;
-  if (role === 'admin') dest = `/${locale}/admin`;
+  let dest = `/${safeLocale}/dashboard`;
+  if (role === 'supplier') dest = `/${safeLocale}/supplier-portal`;
+  if (role === 'admin') dest = `/${safeLocale}/admin`;
   redirect(dest);
 }

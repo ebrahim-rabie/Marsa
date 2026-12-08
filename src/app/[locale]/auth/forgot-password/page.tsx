@@ -1,12 +1,13 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useTransition } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
-import { CheckCircle2, ArrowRight } from 'lucide-react';
+import { Card, CardContent } from '@/components/ui/card';
+import { CheckCircle2 } from 'lucide-react';
+import { resetPasswordAction } from '../actions';
 
 export default function ForgotPasswordPage() {
   const params = useParams();
@@ -15,10 +16,25 @@ export default function ForgotPasswordPage() {
 
   const [email, setEmail] = useState('');
   const [submitted, setSubmitted] = useState(false);
+  const [error, setError] = useState('');
+  const [isPending, startTransition] = useTransition();
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    setSubmitted(true);
+    setError('');
+
+    const formData = new FormData();
+    formData.append('email', email);
+    formData.append('locale', locale);
+
+    startTransition(async () => {
+      const res = await resetPasswordAction(formData);
+      if (res.success) {
+        setSubmitted(true);
+      } else if (res.error) {
+        setError(res.error);
+      }
+    });
   };
 
   return (
@@ -27,8 +43,8 @@ export default function ForgotPasswordPage() {
         <div className="text-center">
           <Link href={`/${locale}`} className="inline-flex items-center gap-2 mb-4">
             <svg viewBox="4 24 92 72" className="h-8 w-auto text-[#0F4C5C]">
-              <path fill="currentColor" d="M10 90V30h80v60H76V44H57v46H43V44H24v46z"/>
-              <rect x="57" y="44" width="19" height="46" fill="#F2B01E"/>
+              <path fill="currentColor" d="M10 90V30h80v60H76V44H57v46H43V44H24v46z" />
+              <rect x="57" y="44" width="19" height="46" fill="#F2B01E" />
             </svg>
             <span className="font-display text-2xl font-bold tracking-wide text-[#0F4C5C]">marsa</span>
           </Link>
@@ -47,8 +63,8 @@ export default function ForgotPasswordPage() {
                 </h3>
                 <p className="text-xs text-[#465A60] leading-relaxed">
                   {isAr
-                    ? `أرسلنا رابط إعادة تعيين كلمة المرور إلى ${email}. يرجى فحص صندوق الوارد أو البريد غير المرغوب به.`
-                    : `We sent a password reset link to ${email}. Please check your inbox or spam folder.`}
+                    ? `إذا كان البريد ${email} مسجلاً لدينا، فقد أرسلنا رابط إعادة تعيين كلمة المرور. يرجى فحص صندوق الوارد أو البريد غير المرغوب به.`
+                    : `If ${email} is registered with Marsa, we have sent a password reset link. Please check your inbox or spam folder.`}
                 </p>
                 <Link href={`/${locale}/auth/login`}>
                   <Button variant="primary" className="w-full mt-4">
@@ -58,10 +74,18 @@ export default function ForgotPasswordPage() {
               </div>
             ) : (
               <form onSubmit={handleSubmit} className="space-y-4">
+                {error && (
+                  <div
+                    role="alert"
+                    className="p-3 bg-red-50 border border-red-200 text-red-700 text-xs rounded-lg"
+                  >
+                    {error}
+                  </div>
+                )}
                 <p className="text-xs text-[#465A60] leading-relaxed">
                   {isAr
                     ? 'أدخل بريدك الإلكتروني المسجل وسنرسل لك رابطاً لإعادة تعيين كلمة المرور فوراً.'
-                    : 'Enter your registered email and we will immediately send you a link to reset your password.'}
+                    : 'Enter your registered email and we will send you a link to reset your password.'}
                 </p>
                 <Input
                   id="email"
@@ -74,7 +98,12 @@ export default function ForgotPasswordPage() {
                   dir="ltr"
                   className="text-start"
                 />
-                <Button type="submit" variant="primary" className="w-full font-bold">
+                <Button
+                  type="submit"
+                  variant="primary"
+                  className="w-full font-bold"
+                  loading={isPending}
+                >
                   {isAr ? 'إرسال رابط الاستعادة' : 'Send Reset Link'}
                 </Button>
                 <div className="text-center pt-2">
