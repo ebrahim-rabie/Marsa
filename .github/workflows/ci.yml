@@ -37,3 +37,11 @@ jobs:
         run: npm run build
         env:
           NEXT_PUBLIC_APP_URL: https://marsa.trade
+
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Playwright E2E smoke tests
+        run: npm run test:e2e
+        env:
+          NEXT_PUBLIC_APP_URL: https://marsa.trade
