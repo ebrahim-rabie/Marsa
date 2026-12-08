@@ -3,11 +3,34 @@ import { createPaymobIntention } from '@/lib/paymob';
 import { createServerSupabaseClient, getOrderByNumber } from '@/lib/database';
 import { convertCurrency, type CurrencyCode } from '@/lib/currency';
 import { isDemoModeEnabledServer } from '@/lib/config';
+import { checkRateLimit, getClientIpFromHeaders } from '@/lib/rate-limit';
+import { logError, logWarn } from '@/lib/logger';
 
 const SUPPORTED_CURRENCIES = new Set<CurrencyCode>(['USD', 'EGP', 'CNY']);
 
 export async function POST(request: Request) {
   try {
+    const clientIp = getClientIpFromHeaders(request.headers);
+    const rl = await checkRateLimit({
+      key: `paymob_intention:${clientIp}`,
+      limit: 10,
+      windowMs: 15 * 60 * 1000,
+    });
+    if (!rl.allowed) {
+      logWarn('rate_limit_exceeded', {
+        endpoint: '/api/payments/paymob/create-intention',
+        clientIp,
+        retryAfterSeconds: rl.retryAfterSeconds,
+      });
+      return NextResponse.json(
+        { error: 'Too many payment attempts. Please wait a few minutes and try again.' },
+        {
+          status: 429,
+          headers: { 'Retry-After': String(rl.retryAfterSeconds) },
+        }
+      );
+    }
+
     const body = await request.json();
     const { orderNumber, customer, locale } = body as {
       orderNumber?: string;
@@ -106,7 +129,7 @@ export async function POST(request: Request) {
     });
   } catch (error: unknown) {
     const errorMsg = error instanceof Error ? error.message : 'Unknown error';
-    console.error('Error creating Paymob payment intention:', errorMsg);
+    logError('paymob_create_intention_failed', { error: errorMsg });
     return NextResponse.json({ error: errorMsg }, { status: 500 });
   }
 }

@@ -8,8 +8,10 @@ import {
   createSupplierRecord,
 } from '@/lib/database';
 import { isDemoModeEnabledServer } from '@/lib/config';
+import { checkRateLimit, getClientIpFromHeaders } from '@/lib/rate-limit';
+import { logWarn } from '@/lib/logger';
 import { redirect } from 'next/navigation';
-import { cookies } from 'next/headers';
+import { cookies, headers } from 'next/headers';
 
 export interface AuthActionResult {
   success: boolean;
@@ -19,11 +21,46 @@ export interface AuthActionResult {
 
 const ALLOWED_DEMO_ROLES = new Set(['buyer', 'supplier', 'admin']);
 
+async function enforceAuthRateLimit(scope: string, locale: 'ar' | 'en'): Promise<AuthActionResult | null> {
+  let clientIp = 'unknown';
+  try {
+    const hdrs = await headers();
+    clientIp = getClientIpFromHeaders(hdrs);
+  } catch {
+    clientIp = 'unknown';
+  }
+
+  const rl = await checkRateLimit({
+    key: `auth_${scope}:${clientIp}`,
+    limit: 10,
+    windowMs: 15 * 60 * 1000,
+  });
+
+  if (!rl.allowed) {
+    logWarn('rate_limit_exceeded', {
+      endpoint: `auth.${scope}`,
+      clientIp,
+      retryAfterSeconds: rl.retryAfterSeconds,
+    });
+    return {
+      success: false,
+      error:
+        locale === 'ar'
+          ? 'محاولات كثيرة متتالية. يرجى الانتظار عدة دقائق ثم المحاولة مجدداً.'
+          : 'Too many attempts. Please wait a few minutes and try again.',
+    };
+  }
+  return null;
+}
+
 export async function loginAction(formData: FormData): Promise<AuthActionResult> {
   const email = (formData.get('email') as string)?.trim();
   const password = formData.get('password') as string;
   const locale = (formData.get('locale') as string) === 'en' ? 'en' : 'ar';
   const demoRole = (formData.get('demoRole') as string)?.trim() || '';
+
+  const rateLimited = await enforceAuthRateLimit('login', locale);
+  if (rateLimited) return rateLimited;
 
   // Quick Demo Login Handler — strictly gated behind non-production ENABLE_DEMO_MODE=true
   if (demoRole) {
@@ -114,6 +151,9 @@ export async function registerAction(formData: FormData): Promise<AuthActionResu
   const rawCountry = (formData.get('country') as string)?.trim();
   const country: 'EG' | 'CN' = rawCountry === 'CN' ? 'CN' : 'EG';
   const locale = (formData.get('locale') as string) === 'en' ? 'en' : 'ar';
+
+  const rateLimited = await enforceAuthRateLimit('register', locale);
+  if (rateLimited) return rateLimited;
 
   if (!fullName || !companyName || !email || !password || !phone) {
     return {
@@ -208,6 +248,9 @@ export async function resetPasswordAction(formData: FormData): Promise<AuthActio
   const email = (formData.get('email') as string)?.trim();
   const locale = (formData.get('locale') as string) === 'en' ? 'en' : 'ar';
 
+  const rateLimited = await enforceAuthRateLimit('reset_password', locale);
+  if (rateLimited) return rateLimited;
+
   if (!email) {
     return {
       success: false,
@@ -236,7 +279,7 @@ export async function resetPasswordAction(formData: FormData): Promise<AuthActio
     });
 
     if (error) {
-      console.error('Supabase resetPasswordForEmail error:', error.message);
+      logWarn('supabase_password_reset_error', { error: error.message });
     }
 
     // Always return generic success to prevent email enumeration

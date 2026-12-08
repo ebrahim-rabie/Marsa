@@ -1,11 +1,14 @@
 'use server';
 
+import { headers } from 'next/headers';
 import {
   createBuyRequestRecord,
   createServerSupabaseClient,
   type SupplierPreference,
 } from '@/lib/database';
 import { dispatchNotification, notifyAdmins } from '@/lib/notifications';
+import { checkRateLimit, getClientIpFromHeaders } from '@/lib/rate-limit';
+import { logError, logWarn } from '@/lib/logger';
 
 export interface BuyRequestFormData {
   productName: string;
@@ -35,6 +38,33 @@ export async function insertBuyRequest(formData: BuyRequestFormData) {
   const isAr = (formData.locale || 'ar') === 'ar';
 
   try {
+    let clientIp = 'unknown';
+    try {
+      const hdrs = await headers();
+      clientIp = getClientIpFromHeaders(hdrs);
+    } catch {
+      clientIp = 'unknown';
+    }
+
+    const rl = await checkRateLimit({
+      key: `rfq:${clientIp}`,
+      limit: 5,
+      windowMs: 15 * 60 * 1000,
+    });
+    if (!rl.allowed) {
+      logWarn('rate_limit_exceeded', {
+        endpoint: 'insertBuyRequest',
+        clientIp,
+        retryAfterSeconds: rl.retryAfterSeconds,
+      });
+      return {
+        success: false,
+        error: isAr
+          ? 'لقد تجاوزت الحد المسموح لإرسال طلبات الشراء. يرجى المحاولة بعد عدة دقائق.'
+          : 'Too many buy requests submitted recently. Please wait a few minutes before retrying.',
+      };
+    }
+
     const productName = formData.productName?.trim();
     const category = formData.category?.trim();
     const specifications = formData.specifications?.trim();
@@ -174,7 +204,7 @@ export async function insertBuyRequest(formData: BuyRequestFormData) {
     return { success: true, requestNumber: result.requestNumber };
   } catch (error) {
     const errorMsg = error instanceof Error ? error.message : 'An unexpected error occurred';
-    console.error('Error in insertBuyRequest:', errorMsg);
+    logError('insert_buy_request_exception', { error: errorMsg });
     return {
       success: false,
       error: isAr

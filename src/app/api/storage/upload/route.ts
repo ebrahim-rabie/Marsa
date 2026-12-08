@@ -6,6 +6,8 @@ import {
   isValidUuid,
   type DocumentType,
 } from '@/lib/database';
+import { checkRateLimit, getClientIpFromHeaders } from '@/lib/rate-limit';
+import { logError, logWarn } from '@/lib/logger';
 
 export type AllowedStorageBucket =
   | 'rfq-attachments'
@@ -76,6 +78,27 @@ function sanitizeExtension(filename: string, mime: string): string {
 
 export async function POST(request: Request) {
   try {
+    const clientIp = getClientIpFromHeaders(request.headers);
+    const rl = await checkRateLimit({
+      key: `upload:${clientIp}`,
+      limit: 20,
+      windowMs: 15 * 60 * 1000,
+    });
+    if (!rl.allowed) {
+      logWarn('rate_limit_exceeded', {
+        endpoint: '/api/storage/upload',
+        clientIp,
+        retryAfterSeconds: rl.retryAfterSeconds,
+      });
+      return NextResponse.json(
+        { error: 'Too many upload requests. Please try again later.' },
+        {
+          status: 429,
+          headers: { 'Retry-After': String(rl.retryAfterSeconds) },
+        }
+      );
+    }
+
     const formData = await request.formData();
     const file = formData.get('file');
     const bucket = (formData.get('bucket') as string)?.trim() as AllowedStorageBucket;
@@ -144,7 +167,7 @@ export async function POST(request: Request) {
       });
 
     if (uploadError) {
-      console.error('Supabase Storage upload error:', uploadError.message);
+      logError('storage_upload_failed', { bucket, error: uploadError.message });
       return NextResponse.json({ error: uploadError.message }, { status: 500 });
     }
 
@@ -178,7 +201,7 @@ export async function POST(request: Request) {
     });
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : 'Upload failed';
-    console.error('Storage upload API error:', msg);
+    logError('storage_upload_exception', { error: msg });
     return NextResponse.json({ error: msg }, { status: 500 });
   }
 }

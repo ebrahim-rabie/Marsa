@@ -7,6 +7,7 @@ import {
   getPaymentByReferenceAdmin,
 } from '@/lib/database';
 import { dispatchNotification, notifyAdmins } from '@/lib/notifications';
+import { logError, logInfo, logWarn } from '@/lib/logger';
 
 export async function POST(request: Request) {
   try {
@@ -23,7 +24,7 @@ export async function POST(request: Request) {
     // Fail-closed, constant-time HMAC-SHA512 verification
     const isValid = verifyPaymobHmac(transaction, receivedHmac);
     if (!isValid) {
-      console.error('Invalid Paymob HMAC signature received');
+      logWarn('paymob_invalid_hmac', { orderNumber: transaction.order?.merchant_order_id });
       return NextResponse.json({ error: 'HMAC verification failed' }, { status: 401 });
     }
 
@@ -49,7 +50,7 @@ export async function POST(request: Request) {
       // 2. Fetch authoritative order via service-role client (server-to-server webhook has no cookies)
       const order = await getOrderByNumberAdmin(orderNumber);
       if (!order) {
-        console.error(`Paymob webhook referenced unknown order: ${orderNumber}`);
+        logWarn('paymob_unknown_order', { orderNumber, transactionId });
         return NextResponse.json({ error: 'Order not found' }, { status: 404 });
       }
 
@@ -98,12 +99,13 @@ export async function POST(request: Request) {
           link: `/ar/admin`,
         }),
       ]);
+      logInfo('paymob_deposit_confirmed', { orderNumber, transactionId, amountEgp });
     }
 
     return NextResponse.json({ status: 'received', verified: true });
   } catch (error: unknown) {
     const errorMsg = error instanceof Error ? error.message : 'Unknown error';
-    console.error('Error processing Paymob webhook:', errorMsg);
+    logError('paymob_webhook_exception', { error: errorMsg });
     return NextResponse.json({ error: errorMsg }, { status: 500 });
   }
 }
