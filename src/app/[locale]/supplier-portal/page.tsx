@@ -187,6 +187,7 @@ export default async function SupplierPortalPage({
                       <div className="flex items-center justify-between gap-3 pt-2">
                         <SupplierChatButton
                           orderNumber={orderNum}
+                          orderUuid={order.id}
                           buyerName={buyerName}
                           locale={locale}
                         />

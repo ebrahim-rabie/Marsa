@@ -7,12 +7,14 @@ import { OrderChatDrawer } from '@/components/features/chat/order-chat-drawer';
 
 interface SupplierChatButtonProps {
   orderNumber: string;
+  orderUuid?: string;
   buyerName: string;
   locale: string;
 }
 
 export function SupplierChatButton({
   orderNumber,
+  orderUuid,
   buyerName,
   locale,
 }: SupplierChatButtonProps) {
@@ -36,6 +38,7 @@ export function SupplierChatButton({
         isOpen={isOpen}
         onClose={() => setIsOpen(false)}
         orderNumber={orderNumber}
+        orderUuid={orderUuid}
         partnerName={buyerName}
         partnerRole="buyer"
         currentRole="supplier"

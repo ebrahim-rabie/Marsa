@@ -15,6 +15,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useToast } from '@/components/ui/toast';
 import { cn } from '@/lib/utils';
+import { createClient as createBrowserSupabaseClient } from '@/lib/supabase/client';
+import type { OrderMessage } from '@/types/database';
 import type { ChatMessage, LanguageCode, UserRole } from '@/types/chat';
 import { QUICK_TRADE_REPLIES, translateTradeMessage } from '@/lib/translation';
 import { sendOrderMessageAction } from '@/app/[locale]/dashboard/actions';
@@ -23,6 +25,7 @@ interface OrderChatDrawerProps {
   isOpen: boolean;
   onClose: () => void;
   orderNumber: string;
+  orderUuid?: string;
   partnerName: string;
   partnerRole?: 'supplier' | 'buyer';
   currentRole?: UserRole;
@@ -34,6 +37,7 @@ export function OrderChatDrawer({
   isOpen,
   onClose,
   orderNumber,
+  orderUuid,
   partnerName,
   partnerRole = 'supplier',
   currentRole = 'buyer',
@@ -56,6 +60,73 @@ export function OrderChatDrawer({
       messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
     }
   }, [isOpen, messages]);
+
+  // Subscribe to live incoming order_messages via Supabase Realtime
+  useEffect(() => {
+    if (
+      !isOpen ||
+      !orderUuid ||
+      !process.env.NEXT_PUBLIC_SUPABASE_URL ||
+      !process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+    ) {
+      return;
+    }
+
+    const supabase = createBrowserSupabaseClient();
+    const channel = supabase
+      .channel(`order-chat-${orderUuid}`)
+      .on(
+        'postgres_changes',
+        {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'order_messages',
+          filter: `order_id=eq.${orderUuid}`,
+        },
+        (payload) => {
+          const row = payload.new as OrderMessage;
+          if (!row?.id) return;
+
+          const incomingRole: UserRole =
+            row.sender_role === 'agent' ? 'admin' : row.sender_role;
+
+          const incoming: ChatMessage = {
+            id: row.id,
+            orderId: orderNumber,
+            senderId: row.sender_id,
+            senderName:
+              incomingRole === currentRole
+                ? currentRole === 'buyer'
+                  ? isArabic
+                    ? 'أنا (المشتري)'
+                    : 'Me (Buyer)'
+                  : isArabic
+                  ? 'أنا (المصنع)'
+                  : 'Me (Factory)'
+                : partnerName,
+            senderRole: incomingRole,
+            originalText: row.original_text,
+            translatedText: row.translated_text ?? undefined,
+            sourceLanguage: row.source_language as LanguageCode,
+            targetLanguage: row.target_language as LanguageCode,
+            createdAt: new Date(row.created_at).toLocaleTimeString([], {
+              hour: '2-digit',
+              minute: '2-digit',
+            }),
+          };
+
+          setMessages((prev) =>
+            prev.some((m) => m.id === incoming.id) ? prev : [...prev, incoming]
+          );
+          setShowTranslatedMap((prev) => ({ ...prev, [incoming.id]: true }));
+        }
+      )
+      .subscribe();
+
+    return () => {
+      void supabase.removeChannel(channel);
+    };
+  }, [isOpen, orderUuid, orderNumber, currentRole, isArabic, partnerName]);
 
   const toggleTranslate = (msgId: string) => {
     setShowTranslatedMap((prev) => ({

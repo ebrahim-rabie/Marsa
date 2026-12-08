@@ -10,6 +10,7 @@ import type { ChatMessage } from '@/types/chat';
 
 interface OrderInteractiveClientProps {
   orderNumber: string;
+  orderUuid?: string;
   supplierName: string;
   orderValueUsd: number;
   initialMessages?: ChatMessage[];
@@ -18,6 +19,7 @@ interface OrderInteractiveClientProps {
 
 export function OrderInteractiveClient({
   orderNumber,
+  orderUuid,
   supplierName,
   orderValueUsd,
   initialMessages,
@@ -121,6 +123,7 @@ export function OrderInteractiveClient({
         isOpen={isChatOpen}
         onClose={() => setIsChatOpen(false)}
         orderNumber={orderNumber}
+        orderUuid={orderUuid}
         partnerName={supplierName}
         partnerRole="supplier"
         currentRole="buyer"

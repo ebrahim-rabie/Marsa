@@ -156,6 +156,7 @@ export default async function OrderDetailPage({
       {/* Interactive Deal Suite: Chat, PO, Escrow PDF, and FX Rate Lock */}
       <OrderInteractiveClient
         orderNumber={orderNumber}
+        orderUuid={order?.id}
         supplierName={supplierName}
         orderValueUsd={orderValueUsd}
         initialMessages={initialMessages}
