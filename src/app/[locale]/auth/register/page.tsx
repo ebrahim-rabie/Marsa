@@ -18,11 +18,13 @@ export default function RegisterPage() {
   const [role, setRole] = useState<'buyer' | 'supplier'>('buyer');
   const [country, setCountry] = useState('EG');
   const [error, setError] = useState('');
+  const [confirmationMsg, setConfirmationMsg] = useState('');
   const [isPending, startTransition] = useTransition();
 
   const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setError('');
+    setConfirmationMsg('');
 
     const formData = new FormData(e.currentTarget);
     formData.append('role', role);
@@ -31,7 +33,14 @@ export default function RegisterPage() {
 
     startTransition(async () => {
       const res = await registerAction(formData);
-      if (res.success && res.redirectTo) {
+      if (res.success && res.requiresEmailConfirmation) {
+        setConfirmationMsg(
+          res.message ||
+            (isAr
+              ? 'تم إنشاء حسابك! يرجى تأكيد بريدك الإلكتروني ثم تسجيل الدخول.'
+              : 'Account created! Please confirm your email before signing in.')
+        );
+      } else if (res.success && res.redirectTo) {
         router.push(res.redirectTo);
       } else if (res.error) {
         setError(res.error);
@@ -105,13 +114,27 @@ export default function RegisterPage() {
           </CardHeader>
 
           <CardContent className="pt-6">
-            {error && (
-              <div className="mb-4 p-3 bg-red-50 border border-red-200 text-red-700 text-xs rounded-lg">
-                {error}
+            {confirmationMsg ? (
+              <div className="space-y-4 py-4 text-center">
+                <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-sm text-[#1B7A50] font-medium leading-relaxed">
+                  {confirmationMsg}
+                </div>
+                <Link
+                  href={`/${locale}/auth/login`}
+                  className="inline-flex items-center justify-center rounded-lg bg-[#0F4C5C] text-white px-5 py-2.5 text-sm font-bold hover:bg-[#0A2F38] transition-colors"
+                >
+                  {isAr ? 'الانتقال إلى تسجيل الدخول' : 'Go to Sign In'}
+                </Link>
               </div>
-            )}
+            ) : (
+              <>
+                {error && (
+                  <div className="mb-4 p-3 bg-red-50 border border-red-200 text-red-700 text-xs rounded-lg">
+                    {error}
+                  </div>
+                )}
 
-            <form onSubmit={handleSubmit} className="space-y-4">
+                <form onSubmit={handleSubmit} className="space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <Input
                   id="fullName"
@@ -183,6 +206,8 @@ export default function RegisterPage() {
                 {isAr ? 'إنشاء الحساب وبدء الاستخدام' : 'Create Account & Get Started'}
               </Button>
             </form>
+              </>
+            )}
           </CardContent>
         </Card>
 

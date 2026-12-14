@@ -30,11 +30,11 @@ export function Nav() {
   return (
     <nav className="fixed top-0 w-full bg-[#0F4C5C] text-white z-50 shadow-md">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex justify-between h-16 items-center">
+        <div className="flex justify-between h-16 items-center gap-3">
           {/* Logo */}
-          <div className="flex items-center gap-6">
-            <Link href={`/${locale}`} className="flex items-center gap-2">
-              <svg viewBox="4 24 92 72" className="h-7 w-auto text-white">
+          <div className="flex items-center gap-5 min-w-0">
+            <Link href={`/${locale}`} className="flex items-center gap-2 shrink-0">
+              <svg viewBox="4 24 92 72" className="h-7 w-auto text-white shrink-0">
                 <path fill="currentColor" d="M10 90V30h80v60H76V44H57v46H43V44H24v46z" />
                 <rect x="57" y="44" width="19" height="46" fill="#F2B01E" />
               </svg>
@@ -42,7 +42,7 @@ export function Nav() {
             </Link>
 
             {/* Desktop Navigation Links */}
-            <div className="hidden lg:flex items-center gap-5 text-sm font-medium">
+            <div className="hidden xl:flex items-center gap-4 text-sm font-medium whitespace-nowrap">
               <Link href={`/${locale}`} className="hover:text-[#F2B01E] transition-colors">
                 {t('home', { fallback: isAr ? 'الرئيسية' : 'Home' })}
               </Link>
@@ -72,7 +72,7 @@ export function Nav() {
           </div>
 
           {/* Right Actions & Language Switcher */}
-          <div className="hidden sm:flex items-center gap-3">
+          <div className="hidden sm:flex items-center gap-2.5 shrink-0 whitespace-nowrap">
             {showDemoSwitcher && <RoleSwitcher locale={locale} />}
             <NotificationBell locale={locale} />
 
@@ -99,7 +99,7 @@ export function Nav() {
           </div>
 
           {/* Mobile Menu Hamburger */}
-          <div className="lg:hidden flex items-center gap-3">
+          <div className="xl:hidden flex items-center gap-3 shrink-0">
             <Link
               href={switchLangUrl}
               className="text-xs font-bold px-2 py-1 rounded border border-white/20 uppercase"
@@ -125,7 +125,7 @@ export function Nav() {
 
       {/* Mobile Drawer */}
       {isOpen && (
-        <div className="lg:hidden fixed inset-0 z-40 bg-black/60" onClick={toggleMenu}>
+        <div className="xl:hidden fixed inset-0 z-40 bg-black/60" onClick={toggleMenu}>
           <div
             className="w-72 bg-[#0F4C5C] h-full shadow-2xl p-6 flex flex-col gap-5 absolute end-0 top-0 overflow-y-auto"
             onClick={(e) => e.stopPropagation()}

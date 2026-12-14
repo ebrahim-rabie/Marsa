@@ -18,6 +18,8 @@ export interface AuthActionResult {
   success: boolean;
   error?: string;
   redirectTo?: string;
+  requiresEmailConfirmation?: boolean;
+  message?: string;
 }
 
 const ALLOWED_DEMO_ROLES = new Set(['buyer', 'supplier', 'admin']);
@@ -119,11 +121,16 @@ export async function loginAction(formData: FormData): Promise<AuthActionResult>
     });
 
     if (error || !data.user) {
+      const rawMsg = error?.message || '';
+      const isUnconfirmed = /email not confirmed/i.test(rawMsg);
       return {
         success: false,
-        error:
-          error?.message ||
-          (locale === 'ar' ? 'بيانات الدخول غير صحيحة' : 'Invalid email or password'),
+        error: isUnconfirmed
+          ? locale === 'ar'
+            ? 'يرجى تأكيد بريدك الإلكتروني أولاً عبر رابط التفعيل المرسل إلى بريدك (تحقق من البريد الوارد أو الرسائل غير المرغوب فيها).'
+            : 'Please confirm your email address first using the verification link sent to your inbox (check spam if not found).'
+          : rawMsg ||
+            (locale === 'ar' ? 'بيانات الدخول غير صحيحة' : 'Invalid email or password'),
       };
     }
 
@@ -194,10 +201,12 @@ export async function registerAction(formData: FormData): Promise<AuthActionResu
 
   try {
     const supabase = await createServerSupabaseClient();
+    const baseUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://marsa.trade';
     const { data: authData, error: authError } = await supabase.auth.signUp({
       email,
       password,
       options: {
+        emailRedirectTo: `${baseUrl}/${locale}/auth/login`,
         data: {
           full_name: fullName,
           phone,
@@ -261,6 +270,17 @@ export async function registerAction(formData: FormData): Promise<AuthActionResu
           // Non-blocking: registration still succeeds if claim query fails
         }
       }
+    }
+
+    if (!authData.session) {
+      return {
+        success: true,
+        requiresEmailConfirmation: true,
+        message:
+          locale === 'ar'
+            ? 'تم إنشاء حسابك بنجاح! يرجى فتح بريدك الإلكتروني والضغط على رابط التفعيل ثم تسجيل الدخول.'
+            : 'Account created! Please check your email inbox and click the confirmation link before signing in.',
+      };
     }
 
     const dest = role === 'supplier' ? `/${locale}/supplier-portal` : `/${locale}/dashboard`;
