@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
 import { createPaymobIntention } from '@/lib/paymob';
 import { createServerSupabaseClient, getOrderByNumber } from '@/lib/database';
-import { convertCurrency, type CurrencyCode } from '@/lib/currency';
+import { convertCurrency, parseOrderFxRates, type CurrencyCode } from '@/lib/currency';
+import { getLiveFxRates } from '@/lib/fx';
 import { isDemoModeEnabledServer } from '@/lib/config';
 import { checkRateLimit, getClientIpFromHeaders } from '@/lib/rate-limit';
 import { logError, logWarn } from '@/lib/logger';
@@ -88,7 +89,9 @@ export async function POST(request: Request) {
       ? (order.currency as CurrencyCode)
       : 'USD';
 
-    const authoritativeAmountEgp = convertCurrency(rawDeposit, orderCurrency, 'EGP');
+    const lockedRates = parseOrderFxRates(order.fx_rates_snapshot);
+    const fxRates = lockedRates || (await getLiveFxRates()).rates;
+    const authoritativeAmountEgp = convertCurrency(rawDeposit, orderCurrency, 'EGP', fxRates);
 
     if (authoritativeAmountEgp <= 0) {
       return NextResponse.json({ error: 'Invalid order deposit amount' }, { status: 400 });

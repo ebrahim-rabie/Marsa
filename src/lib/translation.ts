@@ -191,11 +191,32 @@ async function callLiveTranslationProvider(
   return null;
 }
 
+export function resolveChatLanguages(params: {
+  senderRole: 'buyer' | 'supplier' | 'admin' | 'agent';
+  senderLocale?: string | null;
+  senderCountry?: string | null;
+  supplierCountry?: string | null;
+}): { sourceLang: LanguageCode; targetLang: LanguageCode } {
+  const normalizedLocale: LanguageCode = params.senderLocale === 'en' ? 'en' : 'ar';
+  const senderCountry = (params.senderCountry || '').toUpperCase();
+  const supplierCountry = (params.supplierCountry || '').toUpperCase();
+
+  if (params.senderRole === 'supplier') {
+    const sourceLang: LanguageCode = senderCountry === 'CN' ? 'zh' : normalizedLocale;
+    const targetLang: LanguageCode = sourceLang === 'zh' ? 'ar' : sourceLang;
+    return { sourceLang, targetLang };
+  }
+
+  const sourceLang: LanguageCode = normalizedLocale;
+  const targetLang: LanguageCode = supplierCountry === 'CN' ? 'zh' : sourceLang;
+  return { sourceLang, targetLang };
+}
+
 export async function translateTradeMessage(params: {
   text: string;
   sourceLang: LanguageCode;
   targetLang: LanguageCode;
-}): Promise<{ translatedText: string; provider: string }> {
+}): Promise<{ translatedText: string | null; provider: string }> {
   const { text, sourceLang, targetLang } = params;
 
   if (sourceLang === targetLang || !text.trim()) {
@@ -215,79 +236,9 @@ export async function translateTradeMessage(params: {
     return liveResult;
   }
 
-  // 3. Keyword-based trade semantic translation fallback
-  const lower = text.toLowerCase();
-  if (lower.includes('عينة') || lower.includes('sample') || lower.includes('样品')) {
-    return {
-      translatedText: TRADE_DICTIONARY.samples[targetLang],
-      provider: 'semantic_trade_model',
-    };
-  }
-  if (lower.includes('moq') || lower.includes('كمية') || lower.includes('起订量')) {
-    return {
-      translatedText: TRADE_DICTIONARY.moq[targetLang],
-      provider: 'semantic_trade_model',
-    };
-  }
-  if (
-    lower.includes('مدة') ||
-    lower.includes('lead time') ||
-    lower.includes('days') ||
-    lower.includes('交货')
-  ) {
-    return {
-      translatedText: TRADE_DICTIONARY.lead_time[targetLang],
-      provider: 'semantic_trade_model',
-    };
-  }
-  if (
-    lower.includes('fob') ||
-    lower.includes('cif') ||
-    lower.includes('شحن') ||
-    lower.includes('条款')
-  ) {
-    return {
-      translatedText: TRADE_DICTIONARY.fob_terms[targetLang],
-      provider: 'semantic_trade_model',
-    };
-  }
-  if (
-    lower.includes('acid') ||
-    lower.includes('جمارك') ||
-    lower.includes('customs') ||
-    lower.includes('清关')
-  ) {
-    return {
-      translatedText: TRADE_DICTIONARY.acid_requested[targetLang],
-      provider: 'semantic_trade_model',
-    };
-  }
-  if (
-    lower.includes('ضمان') ||
-    lower.includes('escrow') ||
-    lower.includes('deposit') ||
-    lower.includes('定金')
-  ) {
-    return {
-      translatedText: TRADE_DICTIONARY.escrow_deposited[targetLang],
-      provider: 'semantic_trade_model',
-    };
-  }
-
-  // 4. Fallback generic translation tag format
-  if (targetLang === 'zh') {
-    return {
-      translatedText: `[来自买家的贸易信息]: ${text} (如需商务确认请查看英/阿原文)`,
-      provider: 'trade_bridge_zh',
-    };
-  } else if (targetLang === 'ar') {
-    return {
-      translatedText: `[رسالة تجارية واردة من المصنع]: ${text} (يمكن مراجعة النص الصيني/الإنجليزي الأصلي أدناه)`,
-      provider: 'trade_bridge_ar',
-    };
-  }
+  // 3. Fail safely: never replace free-text negotiation messages with unrelated canned templates
   return {
-    translatedText: `[Trade message]: ${text}`,
-    provider: 'trade_bridge_en',
+    translatedText: null,
+    provider: 'unavailable',
   };
 }

@@ -17,6 +17,7 @@ interface PrintableDocumentProps {
   supplierName?: string;
   supplierCompany?: string;
   supplierCountry?: string;
+  supplierVerificationLevel?: number;
   productName?: string;
   specifications?: string;
   quantity?: number;
@@ -33,21 +34,22 @@ export function PrintableDocument({
   documentType,
   orderNumber,
   orderDate = new Date().toISOString().split('T')[0],
-  buyerName = 'Ahmed Hassan',
-  buyerCompany = 'Cairo Import & Trading Co. (شركة القاهرة للاستيراد)',
-  buyerTaxId = 'EG-TR-4920194',
-  supplierName = 'Li Wei',
-  supplierCompany = 'Shanghai Packaging & Industrial Co. Ltd.',
-  supplierCountry = 'China (CN)',
-  productName = 'أكياس تعبئة وتغليف معيارية مخصصة (Custom Food Grade Packaging Bags)',
-  specifications = 'Multi-layer barrier film, matte finish, zip lock, food-grade certified ISO 22000.',
-  quantity = 100000,
-  unitPrice = 0.045,
-  totalAmount = 4500,
+  buyerName = '—',
+  buyerCompany = '—',
+  buyerTaxId = '—',
+  supplierName = '—',
+  supplierCompany = '—',
+  supplierCountry = '—',
+  supplierVerificationLevel = 0,
+  productName = '—',
+  specifications = '—',
+  quantity = 0,
+  unitPrice = 0,
+  totalAmount = 0,
   currency = 'USD',
-  incoterm = 'FOB Shanghai',
-  acidNumber = '4920-8194-0194-8210',
-  escrowDepositPaid = true,
+  incoterm = '—',
+  acidNumber = '—',
+  escrowDepositPaid = false,
   locale,
 }: PrintableDocumentProps) {
   const isArabic = locale === 'ar';
@@ -180,7 +182,9 @@ export function PrintableDocument({
             <p className="font-bold text-slate-900 text-sm">{supplierCompany}</p>
             <p className="text-slate-600 mt-1">Authorized Rep: {supplierName}</p>
             <p className="text-slate-600">Origin Country: {supplierCountry}</p>
-            <p className="text-slate-600">Verification Level: Level 3 (On-Site Audited)</p>
+            <p className="text-slate-600">
+              Verification Level: Level {Math.min(3, Math.max(0, supplierVerificationLevel))}
+            </p>
           </div>
         </div>
 
@@ -293,7 +297,9 @@ export function PrintableDocument({
               </span>
               <span className="text-[7px] text-emerald-600">OFFICIALLY SECURED</span>
             </div>
-            <span className="text-[10px] text-slate-400 font-mono">Verification Key: MRS-SEC-89410</span>
+            <span className="text-[10px] text-slate-400 font-mono">
+              Ref: {currentDoc.code}
+            </span>
           </div>
 
           {/* Supplier Signature */}

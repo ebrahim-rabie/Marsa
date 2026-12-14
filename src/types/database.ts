@@ -928,8 +928,12 @@ export interface Database {
     Views: Record<string, never>;
     Functions: {
       accept_quote: {
-        Args: { p_quote_id: string };
+        Args: { p_quote_id: string; p_fx_snapshot?: Json };
         Returns: { order_id: string; order_number: string }[];
+      };
+      approve_order_inspection: {
+        Args: { p_order_id: string };
+        Returns: boolean;
       };
       get_user_company_id: {
         Args: Record<PropertyKey, never>;

@@ -1,6 +1,10 @@
 import crypto from 'crypto';
 import { afterEach, describe, expect, it } from 'vitest';
-import { verifyPaymobHmac, type PaymobTransactionPayload } from '@/lib/paymob';
+import {
+  isPaymentAmountValid,
+  verifyPaymobHmac,
+  type PaymobTransactionPayload,
+} from '@/lib/paymob';
 
 const SAMPLE_TX: PaymobTransactionPayload = {
   amount_cents: 15000000,
@@ -90,5 +94,15 @@ describe('verifyPaymobHmac', () => {
     expect(verifyPaymobHmac(SAMPLE_TX, '')).toBe(false);
     expect(verifyPaymobHmac(SAMPLE_TX, 'abc123')).toBe(false);
     expect(verifyPaymobHmac(SAMPLE_TX, 'z'.repeat(128))).toBe(false);
+  });
+});
+
+describe('isPaymentAmountValid', () => {
+  it('accepts exact and within-tolerance amounts and rejects underpayments', () => {
+    expect(isPaymentAmountValid(150000, 150000)).toBe(true);
+    expect(isPaymentAmountValid(149999.5, 150000, 1)).toBe(true);
+    expect(isPaymentAmountValid(100000, 150000, 1)).toBe(false);
+    expect(isPaymentAmountValid(0, 150000)).toBe(false);
+    expect(isPaymentAmountValid(-10, 150000)).toBe(false);
   });
 });

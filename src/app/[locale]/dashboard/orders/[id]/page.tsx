@@ -13,10 +13,16 @@ import {
   type CustomsStage,
 } from '@/components/features/shipping/customs-tracker-card';
 import Link from 'next/link';
-import { getOrderDetailByNumber } from '@/lib/database';
+import { getCurrentAuthContext, getOrderDetailByNumber } from '@/lib/database';
 import { getDealStageMeta } from '@/lib/constants';
 import { isDemoModeEnabledServer } from '@/lib/config';
-import { convertCurrency, type CurrencyCode } from '@/lib/currency';
+import {
+  convertCurrency,
+  DEFAULT_FX_RATES,
+  parseOrderFxRates,
+  type CurrencyCode,
+} from '@/lib/currency';
+import { SignedFileLink } from '@/components/features/documents/signed-file-link';
 import type { ChatMessage, LanguageCode } from '@/types/chat';
 
 export default async function OrderDetailPage({
@@ -29,17 +35,25 @@ export default async function OrderDetailPage({
   const isAr = locale === 'ar';
   const t = await getTranslations('OrderDetail');
 
-  const detail = await getOrderDetailByNumber(id);
+  const [auth, detail] = await Promise.all([
+    getCurrentAuthContext(),
+    getOrderDetailByNumber(id),
+  ]);
 
   if (!detail && !isDemoModeEnabledServer()) {
     notFound();
   }
+
+  const canEditCustoms =
+    auth?.profile?.role === 'admin' || auth?.profile?.role === 'agent';
 
   const order = detail?.order;
   const buyRequest = detail?.buyRequest;
   const supplier = detail?.supplier;
   const supplierCompany = detail?.supplierCompany;
   const inspection = detail?.latestInspection;
+  const documents = detail?.documents || [];
+  const disputes = detail?.disputes || [];
 
   const orderNumber = order?.order_number || id;
   const productName = buyRequest?.product_name || 'Industrial LED Lights';
@@ -58,12 +72,22 @@ export default async function OrderDetailPage({
   const totalValue = Number(order?.total_value ?? 45000);
   const currency: CurrencyCode =
     order?.currency === 'EGP' || order?.currency === 'CNY' ? order.currency : 'USD';
-  const orderValueUsd = convertCurrency(totalValue, currency, 'USD');
+  const lockedFxRates = parseOrderFxRates(order?.fx_rates_snapshot) || DEFAULT_FX_RATES;
+  const orderValueUsd = convertCurrency(totalValue, currency, 'USD', lockedFxRates);
   const depositAmount = Number(order?.deposit_amount ?? totalValue * 0.3);
   const balanceAmount = Number(order?.balance_amount ?? totalValue * 0.7);
   const depositPaid = order?.deposit_paid ?? true;
   const balanceReleased = order?.balance_released ?? false;
   const status = order?.status ?? 'active';
+  const hasPassedInspection = Boolean(
+    inspection && (inspection.result === 'passed' || inspection.result === 'conditional')
+  );
+  const canApproveInspection =
+    status === 'active' &&
+    depositPaid &&
+    !balanceReleased &&
+    currentStage === 5 &&
+    hasPassedInspection;
   const hasPendingBankProof = (detail?.payments || []).some(
     (p) => p.type === 'deposit' && p.status === 'pending'
   );
@@ -150,7 +174,7 @@ export default async function OrderDetailPage({
           <ApproveInspectionButton
             orderNumber={orderNumber}
             locale={locale}
-            disabled={balanceReleased || status === 'disputed'}
+            disabled={!canApproveInspection}
             label={
               balanceReleased
                 ? isAr
@@ -173,6 +197,7 @@ export default async function OrderDetailPage({
         orderUuid={order?.id}
         supplierName={supplierName}
         orderValueUsd={orderValueUsd}
+        fxRates={lockedFxRates}
         initialMessages={initialMessages}
         locale={locale}
       />
@@ -292,6 +317,26 @@ export default async function OrderDetailPage({
                     {defectRate}% ({inspection.defective_units || 0} / {inspection.total_units || 0})
                   </span>
                 </div>
+
+                {(inspection.report_url || (inspection.photo_urls && inspection.photo_urls.length > 0)) && (
+                  <div className="flex flex-wrap gap-2 pt-2">
+                    {inspection.report_url && (
+                      <SignedFileLink
+                        storageRef={inspection.report_url}
+                        label={isAr ? 'فتح تقرير الفحص (PDF)' : 'Open Inspection Report'}
+                        locale={locale}
+                      />
+                    )}
+                    {(inspection.photo_urls || []).map((photoRef, idx) => (
+                      <SignedFileLink
+                        key={photoRef}
+                        storageRef={photoRef}
+                        label={isAr ? `صورة فحص #${idx + 1}` : `QC Photo #${idx + 1}`}
+                        locale={locale}
+                      />
+                    ))}
+                  </div>
+                )}
               </>
             ) : (
               <div className="py-6 text-center text-sm text-steel">
@@ -303,6 +348,53 @@ export default async function OrderDetailPage({
           </CardContent>
         </Card>
 
+        {/* Order Documents & Dispute Evidence */}
+        {(documents.length > 0 ||
+          disputes.some((d) => d.evidence_urls && d.evidence_urls.length > 0)) && (
+          <Card className="bg-white shadow-sm md:col-span-2">
+            <CardHeader>
+              <CardTitle className="text-harbor-petrol">
+                {isAr ? 'مستندات الصفقة والمرفقات' : 'Order Documents & Evidence'}
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              {documents.length > 0 && (
+                <div className="flex flex-wrap gap-2">
+                  {documents.map((doc) => (
+                    <SignedFileLink
+                      key={doc.id}
+                      storageRef={doc.file_url}
+                      label={`${doc.name} (${doc.type})`}
+                      locale={locale}
+                    />
+                  ))}
+                </div>
+              )}
+              {disputes.map(
+                (dsp) =>
+                  dsp.evidence_urls &&
+                  dsp.evidence_urls.length > 0 && (
+                    <div key={dsp.id} className="pt-2 border-t border-gray-100">
+                      <p className="text-xs font-semibold text-alert-red mb-2">
+                        {isAr ? `مرفقات النزاع (${dsp.type}):` : `Dispute Evidence (${dsp.type}):`}
+                      </p>
+                      <div className="flex flex-wrap gap-2">
+                        {dsp.evidence_urls.map((evRef, idx) => (
+                          <SignedFileLink
+                            key={evRef}
+                            storageRef={evRef}
+                            label={isAr ? `دليل #${idx + 1}` : `Evidence #${idx + 1}`}
+                            locale={locale}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                  )
+              )}
+            </CardContent>
+          </Card>
+        )}
+
         {/* Advanced Logistics & Egyptian Customs Tracking (Nafeza ACID) */}
         <div className="md:col-span-2">
           <CustomsTrackerCard
@@ -312,6 +404,7 @@ export default async function OrderDetailPage({
             initialBlNumber={order?.bl_number || ''}
             initialCarrier={order?.shipping_carrier || 'COSCO Shipping Lines'}
             initialStage={(order?.customs_status as CustomsStage) || 'acid_issued'}
+            canEdit={canEditCustoms}
             locale={locale}
           />
         </div>

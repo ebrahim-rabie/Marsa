@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  buildOrderFxSnapshotPayload,
   convertCurrency,
   DEFAULT_FX_RATES,
   formatCurrency,
   getOrderFxSnapshot,
+  parseOrderFxRates,
 } from '@/lib/currency';
 
 describe('currency utilities', () => {
@@ -34,5 +36,24 @@ describe('currency utilities', () => {
     expect(snap.egp).toBe(50500);
     expect(snap.cny).toBe(7250);
     expect(snap.lockedDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  });
+
+  it('parses both flat and nested locked FX snapshots and rejects malformed ones', () => {
+    expect(parseOrderFxRates({ USD: 1, EGP: 49.75, CNY: 7.12 })).toEqual({
+      USD: 1,
+      EGP: 49.75,
+      CNY: 7.12,
+    });
+
+    const payload = buildOrderFxSnapshotPayload({
+      rates: { USD: 1, EGP: 48.9, CNY: 7.18 },
+      source: 'open.er-api.com',
+      updatedAt: '2026-12-14T00:00:00Z',
+      isLive: true,
+    });
+    expect(parseOrderFxRates(payload)).toEqual({ USD: 1, EGP: 48.9, CNY: 7.18 });
+
+    expect(parseOrderFxRates(null)).toBeNull();
+    expect(parseOrderFxRates({ USD: 1, EGP: -5, CNY: 7 })).toBeNull();
   });
 });

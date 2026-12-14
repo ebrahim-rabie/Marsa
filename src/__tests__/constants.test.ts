@@ -16,6 +16,8 @@ import {
   SUPPLIER_PREFERENCES,
   VERIFICATION_LEVELS,
   getDealStageMeta,
+  isValidAcidNumber,
+  isValidEgyptianPort,
 } from '@/lib/constants';
 
 describe('Canonical Marsa constants & 7-stage lifecycle', () => {
@@ -64,5 +66,16 @@ describe('Canonical Marsa constants & 7-stage lifecycle', () => {
     expect(SUPPLIER_PREFERENCES).toEqual(['egyptian', 'chinese', 'both']);
     expect(INCOTERMS).toEqual(['EXW', 'FOB', 'CIF', 'DDP']);
     expect(COMMISSION_RATE).toBeCloseTo(COMMISSION_PERCENT / 100, 6);
+  });
+
+  it('validates 19-digit Nafeza ACID numbers and Egyptian port codes', () => {
+    expect(isValidAcidNumber('')).toBe(true);
+    expect(isValidAcidNumber('1234567890123456789')).toBe(true);
+    expect(isValidAcidNumber('12345')).toBe(false);
+    expect(isValidAcidNumber('123456789012345678a')).toBe(false);
+
+    expect(isValidEgyptianPort('sokhna')).toBe(true);
+    expect(isValidEgyptianPort('alexandria')).toBe(true);
+    expect(isValidEgyptianPort('unknown_port')).toBe(false);
   });
 });

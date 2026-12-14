@@ -185,3 +185,17 @@ export function verifyPaymobHmac(
 
   return crypto.timingSafeEqual(calculatedBuf, receivedBuf);
 }
+
+/**
+ * Checks whether a settled payment amount matches the authoritative expected deposit
+ * within a configurable rounding tolerance (default ±1 unit).
+ */
+export function isPaymentAmountValid(
+  paidAmount: number,
+  expectedAmount: number,
+  tolerance: number = 1
+): boolean {
+  if (!Number.isFinite(paidAmount) || !Number.isFinite(expectedAmount)) return false;
+  if (paidAmount <= 0 || expectedAmount <= 0) return false;
+  return Math.abs(paidAmount - expectedAmount) <= Math.max(0, tolerance);
+}

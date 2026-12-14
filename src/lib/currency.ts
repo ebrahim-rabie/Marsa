@@ -47,7 +47,10 @@ export function formatCurrency(
   return `${formattedNum} ${symbols[currency][isAr ? 'ar' : 'en']}`;
 }
 
-export function getOrderFxSnapshot(orderTotalUsd: number): {
+export function getOrderFxSnapshot(
+  orderTotalUsd: number,
+  customRates: Record<CurrencyCode, number> = DEFAULT_FX_RATES
+): {
   usd: number;
   egp: number;
   cny: number;
@@ -56,9 +59,64 @@ export function getOrderFxSnapshot(orderTotalUsd: number): {
 } {
   return {
     usd: orderTotalUsd,
-    egp: convertCurrency(orderTotalUsd, 'USD', 'EGP'),
-    cny: convertCurrency(orderTotalUsd, 'USD', 'CNY'),
-    rates: DEFAULT_FX_RATES,
+    egp: convertCurrency(orderTotalUsd, 'USD', 'EGP', customRates),
+    cny: convertCurrency(orderTotalUsd, 'USD', 'CNY', customRates),
+    rates: customRates,
     lockedDate: new Date().toISOString().split('T')[0],
+  };
+}
+
+/**
+ * Extracts validated USD/EGP/CNY exchange rates from an orders.fx_rates_snapshot JSONB payload.
+ * Supports both flat `{ USD, EGP, CNY }` and nested `{ rates: { USD, EGP, CNY } }` shapes.
+ */
+export function parseOrderFxRates(snapshot: unknown): Record<CurrencyCode, number> | null {
+  if (!snapshot || typeof snapshot !== 'object' || Array.isArray(snapshot)) {
+    return null;
+  }
+
+  const record = snapshot as Record<string, unknown>;
+  const source =
+    record.rates && typeof record.rates === 'object' && !Array.isArray(record.rates)
+      ? (record.rates as Record<string, unknown>)
+      : record;
+
+  const usd = Number(source.USD ?? 1);
+  const egp = Number(source.EGP);
+  const cny = Number(source.CNY);
+
+  if (
+    !Number.isFinite(usd) ||
+    usd <= 0 ||
+    !Number.isFinite(egp) ||
+    egp <= 0 ||
+    !Number.isFinite(cny) ||
+    cny <= 0
+  ) {
+    return null;
+  }
+
+  return {
+    USD: usd,
+    EGP: Math.round(egp * 100) / 100,
+    CNY: Math.round(cny * 100) / 100,
+  };
+}
+
+export function buildOrderFxSnapshotPayload(params: {
+  rates: Record<CurrencyCode, number>;
+  source: string;
+  updatedAt: string;
+  isLive: boolean;
+}) {
+  return {
+    USD: params.rates.USD,
+    EGP: params.rates.EGP,
+    CNY: params.rates.CNY,
+    rates: params.rates,
+    source: params.source,
+    updatedAt: params.updatedAt,
+    isLive: params.isLive,
+    lockedAt: new Date().toISOString(),
   };
 }

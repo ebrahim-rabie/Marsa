@@ -5,7 +5,7 @@ import { MessageSquare, FileText, ShieldCheck, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { OrderChatDrawer } from '@/components/features/chat/order-chat-drawer';
 import Link from 'next/link';
-import { DEFAULT_FX_RATES, convertCurrency } from '@/lib/currency';
+import { DEFAULT_FX_RATES, convertCurrency, type CurrencyCode } from '@/lib/currency';
 import type { ChatMessage } from '@/types/chat';
 
 interface OrderInteractiveClientProps {
@@ -13,6 +13,7 @@ interface OrderInteractiveClientProps {
   orderUuid?: string;
   supplierName: string;
   orderValueUsd: number;
+  fxRates?: Record<CurrencyCode, number>;
   initialMessages?: ChatMessage[];
   locale: string;
 }
@@ -22,14 +23,15 @@ export function OrderInteractiveClient({
   orderUuid,
   supplierName,
   orderValueUsd,
+  fxRates = DEFAULT_FX_RATES,
   initialMessages,
   locale,
 }: OrderInteractiveClientProps) {
   const isArabic = locale === 'ar';
   const [isChatOpen, setIsChatOpen] = useState(false);
 
-  const valueEgp = convertCurrency(orderValueUsd, 'USD', 'EGP');
-  const valueCny = convertCurrency(orderValueUsd, 'USD', 'CNY');
+  const valueEgp = convertCurrency(orderValueUsd, 'USD', 'EGP', fxRates);
+  const valueCny = convertCurrency(orderValueUsd, 'USD', 'CNY', fxRates);
 
   return (
     <>
@@ -96,10 +98,10 @@ export function OrderInteractiveClient({
             {isArabic ? 'تثبيت سعر الصرف المعياري (FX Rate Lock):' : 'Fixed FX Rate Snapshot:'}
           </span>
           <span className="bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-200 px-2 py-0.5 rounded font-mono font-bold">
-            1 USD = {DEFAULT_FX_RATES.EGP} EGP
+            1 USD = {fxRates.EGP} EGP
           </span>
           <span className="bg-blue-100 dark:bg-blue-950 text-blue-800 dark:text-blue-200 px-2 py-0.5 rounded font-mono font-bold">
-            1 USD = {DEFAULT_FX_RATES.CNY} CNY
+            1 USD = {fxRates.CNY} CNY
           </span>
         </div>
 

@@ -12,6 +12,13 @@ import {
 } from '@/lib/database';
 import { dispatchNotification } from '@/lib/notifications';
 import { getDealStageMeta } from '@/lib/constants';
+import {
+  convertCurrency,
+  DEFAULT_FX_RATES,
+  parseOrderFxRates,
+  type CurrencyCode,
+} from '@/lib/currency';
+import { isPaymentAmountValid } from '@/lib/paymob';
 
 export interface AdminActionResponse {
   success: boolean;
@@ -359,6 +366,78 @@ export async function confirmPaymentAction(input: {
     const admin = createSupabaseAdminClient();
     const now = new Date().toISOString();
 
+    const { data: pendingPay, error: pendingErr } = await admin
+      .from('payments')
+      .select('id, order_id, amount, currency, type, status, reference')
+      .eq('id', input.paymentId)
+      .single();
+
+    if (pendingErr || !pendingPay) {
+      return {
+        success: false,
+        error: pendingErr?.message || (isAr ? 'الدفعة غير موجودة' : 'Payment record not found'),
+      };
+    }
+
+    if (pendingPay.status === 'completed') {
+      return {
+        success: false,
+        error: isAr ? 'تم تأكيد هذه الدفعة مسبقاً' : 'This payment is already confirmed',
+      };
+    }
+
+    const { data: order, error: ordFetchErr } = await admin
+      .from('orders')
+      .select(
+        'id, order_number, buyer_id, current_stage, deposit_paid, deposit_amount, total_value, currency, fx_rates_snapshot'
+      )
+      .eq('id', pendingPay.order_id)
+      .single();
+
+    if (ordFetchErr || !order) {
+      return {
+        success: false,
+        error: ordFetchErr?.message || (isAr ? 'الطلب المرتبط غير موجود' : 'Order not found'),
+      };
+    }
+
+    if (order.deposit_paid) {
+      return {
+        success: false,
+        error: isAr
+          ? 'تم سداد وتأكيد مقدم هذا الطلب بالفعل'
+          : 'Deposit for this order has already been paid',
+      };
+    }
+
+    const supported = new Set<CurrencyCode>(['USD', 'EGP', 'CNY']);
+    const orderCurrency: CurrencyCode = supported.has(order.currency as CurrencyCode)
+      ? (order.currency as CurrencyCode)
+      : 'USD';
+    const paymentCurrency: CurrencyCode = supported.has(pendingPay.currency as CurrencyCode)
+      ? (pendingPay.currency as CurrencyCode)
+      : orderCurrency;
+    const fxRates = parseOrderFxRates(order.fx_rates_snapshot) || DEFAULT_FX_RATES;
+    const expectedDeposit =
+      order.deposit_amount !== null && Number(order.deposit_amount) > 0
+        ? Number(order.deposit_amount)
+        : Number((Number(order.total_value) * 0.3).toFixed(2));
+    const paidInOrderCurrency = convertCurrency(
+      Number(pendingPay.amount),
+      paymentCurrency,
+      orderCurrency,
+      fxRates
+    );
+
+    if (!isPaymentAmountValid(paidInOrderCurrency, expectedDeposit, 1)) {
+      return {
+        success: false,
+        error: isAr
+          ? `قيمة التحويل (${pendingPay.currency} ${Number(pendingPay.amount).toLocaleString()}) لا تطابق المقدم المطلوب (${orderCurrency} ${expectedDeposit.toLocaleString()})`
+          : `Transfer amount (${pendingPay.currency} ${Number(pendingPay.amount).toLocaleString()}) does not match expected deposit (${orderCurrency} ${expectedDeposit.toLocaleString()})`,
+      };
+    }
+
     const { data: payment, error: payErr } = await admin
       .from('payments')
       .update({
@@ -367,6 +446,7 @@ export async function confirmPaymentAction(input: {
         updated_at: now,
       })
       .eq('id', input.paymentId)
+      .eq('status', 'pending')
       .select('id, order_id, amount, currency, type, reference')
       .single();
 
@@ -374,19 +454,6 @@ export async function confirmPaymentAction(input: {
       return {
         success: false,
         error: payErr?.message || (isAr ? 'تعذر تأكيد الدفعة' : 'Failed to confirm payment'),
-      };
-    }
-
-    const { data: order, error: ordFetchErr } = await admin
-      .from('orders')
-      .select('id, order_number, buyer_id, current_stage')
-      .eq('id', payment.order_id)
-      .single();
-
-    if (ordFetchErr || !order) {
-      return {
-        success: false,
-        error: ordFetchErr?.message || (isAr ? 'الطلب المرتبط غير موجود' : 'Order not found'),
       };
     }
 

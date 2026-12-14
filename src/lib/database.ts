@@ -16,6 +16,7 @@ import type {
   OrderMessage,
   Review,
   Dispute,
+  Document,
   Payment,
   CustomsStatus,
   TradeCreditApplication,
@@ -402,6 +403,8 @@ export interface OrderDetailData {
   latestInspection: InspectionReport | null;
   messages: OrderMessage[];
   payments: Payment[];
+  documents: Document[];
+  disputes: Dispute[];
 }
 
 export async function getOrderDetailByNumber(
@@ -421,6 +424,8 @@ export async function getOrderDetailByNumber(
       { data: inspections },
       { data: messages },
       { data: payments },
+      { data: documents },
+      { data: disputes },
     ] = await Promise.all([
       supabase.from('buy_requests').select('*').eq('id', order.buy_request_id).maybeSingle(),
       supabase.from('quotes').select('*').eq('id', order.quote_id).maybeSingle(),
@@ -443,6 +448,16 @@ export async function getOrderDetailByNumber(
         .order('created_at', { ascending: true }),
       supabase
         .from('payments')
+        .select('*')
+        .eq('order_id', order.id)
+        .order('created_at', { ascending: false }),
+      supabase
+        .from('documents')
+        .select('*')
+        .eq('order_id', order.id)
+        .order('created_at', { ascending: false }),
+      supabase
+        .from('disputes')
         .select('*')
         .eq('order_id', order.id)
         .order('created_at', { ascending: false }),
@@ -476,6 +491,8 @@ export async function getOrderDetailByNumber(
       latestInspection: inspections?.[0] ?? null,
       messages: messages || [],
       payments: payments || [],
+      documents: documents || [],
+      disputes: disputes || [],
     };
   } catch {
     return null;

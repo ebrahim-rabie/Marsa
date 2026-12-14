@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { QUICK_TRADE_REPLIES, translateTradeMessage } from '@/lib/translation';
+import {
+  QUICK_TRADE_REPLIES,
+  resolveChatLanguages,
+  translateTradeMessage,
+} from '@/lib/translation';
 
 describe('translateTradeMessage', () => {
   const origGemini = process.env.GEMINI_API_KEY;
@@ -33,15 +37,44 @@ describe('translateTradeMessage', () => {
     expect(res.translatedText).toBe(samplesReply.textZh);
   });
 
-  it('falls back to semantic trade terminology when no live API key is configured', async () => {
+  it('returns null safely instead of fabricating translations when no LLM key is configured', async () => {
     delete process.env.GEMINI_API_KEY;
     delete process.env.TRANSLATION_API_KEY;
     const res = await translateTradeMessage({
-      text: 'Please confirm ACID customs paperwork',
+      text: 'Please confirm ACID customs paperwork for 3,000 units',
       sourceLang: 'en',
       targetLang: 'zh',
     });
-    expect(res.provider).toBe('semantic_trade_model');
-    expect(res.translatedText).toContain('ACID');
+    expect(res.provider).toBe('unavailable');
+    expect(res.translatedText).toBeNull();
+  });
+
+  it('resolves chat languages accurately for Egyptian vs Chinese suppliers', () => {
+    expect(
+      resolveChatLanguages({
+        senderRole: 'supplier',
+        senderLocale: 'ar',
+        senderCountry: 'EG',
+        supplierCountry: 'EG',
+      })
+    ).toEqual({ sourceLang: 'ar', targetLang: 'ar' });
+
+    expect(
+      resolveChatLanguages({
+        senderRole: 'supplier',
+        senderLocale: 'en',
+        senderCountry: 'CN',
+        supplierCountry: 'CN',
+      })
+    ).toEqual({ sourceLang: 'zh', targetLang: 'ar' });
+
+    expect(
+      resolveChatLanguages({
+        senderRole: 'buyer',
+        senderLocale: 'en',
+        senderCountry: 'EG',
+        supplierCountry: 'CN',
+      })
+    ).toEqual({ sourceLang: 'en', targetLang: 'zh' });
   });
 });

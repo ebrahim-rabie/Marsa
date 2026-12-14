@@ -12,9 +12,13 @@ import {
   type DisputeType,
   type OrderMessage,
 } from '@/lib/database';
-import { translateTradeMessage } from '@/lib/translation';
+import { isValidAcidNumber, isValidEgyptianPort } from '@/lib/constants';
+import { buildOrderFxSnapshotPayload } from '@/lib/currency';
+import { getLiveFxRates } from '@/lib/fx';
+import { resolveChatLanguages, translateTradeMessage } from '@/lib/translation';
 import { notifyAdmins } from '@/lib/notifications';
-import type { LanguageCode } from '@/types/chat';
+import { checkRateLimit } from '@/lib/rate-limit';
+import { logWarn } from '@/lib/logger';
 
 export interface ActionResponse<T = undefined> {
   success: boolean;
@@ -60,7 +64,27 @@ export async function acceptQuoteAction(
 
   try {
     const supabase = await createServerSupabaseClient();
-    const { data, error } = await supabase.rpc('accept_quote', { p_quote_id: quoteId });
+    const liveFx = await getLiveFxRates();
+    const fxSnapshot = buildOrderFxSnapshotPayload(liveFx);
+
+    let { data, error } = await supabase.rpc('accept_quote', {
+      p_quote_id: quoteId,
+      p_fx_snapshot: fxSnapshot,
+    });
+
+    // Backward-compatible fallback if migration 006 (2-arg RPC) has not been applied yet
+    if (error && /accept_quote/i.test(error.message)) {
+      const legacy = await supabase.rpc('accept_quote', { p_quote_id: quoteId });
+      data = legacy.data;
+      error = legacy.error;
+      if (!error && data && data.length > 0 && process.env.SUPABASE_SERVICE_ROLE_KEY) {
+        const admin = createSupabaseAdminClient();
+        await admin
+          .from('orders')
+          .update({ fx_rates_snapshot: fxSnapshot, updated_at: new Date().toISOString() })
+          .eq('id', data[0].order_id);
+      }
+    }
 
     if (error || !data || data.length === 0) {
       return {
@@ -121,50 +145,113 @@ export async function approveInspectionAction(
     };
   }
 
+  if (order.status !== 'active') {
+    return {
+      success: false,
+      error: isAr ? 'الطلب غير نشط ولا يمكن الإفراج عن الرصيد' : 'Order is not active',
+    };
+  }
+
+  if (!order.deposit_paid) {
+    return {
+      success: false,
+      error: isAr
+        ? 'يجب تأكيد سداد المقدم (30%) قبل اعتماد الفحص والإفراج عن الرصيد'
+        : 'The 30% deposit must be confirmed before approving inspection',
+    };
+  }
+
+  if (order.balance_released) {
+    return {
+      success: false,
+      error: isAr ? 'تم الإفراج عن الرصيد لهذا الطلب مسبقاً' : 'Balance has already been released',
+    };
+  }
+
+  if (order.current_stage !== 5) {
+    return {
+      success: false,
+      error: isAr
+        ? 'لا يمكن الإفراج عن الرصيد إلا في المرحلة الخامسة (الفحص قبل الشحن)'
+        : 'Balance release is only allowed at Stage 5 (Pre-Shipment Inspection)',
+    };
+  }
+
   try {
     const admin = createSupabaseAdminClient();
-    const nextStage = Math.max(order.current_stage, 6);
 
-    const { error: orderErr } = await admin
-      .from('orders')
-      .update({
-        balance_released: true,
-        current_stage: nextStage,
-        updated_at: new Date().toISOString(),
-      })
-      .eq('id', order.id);
+    // Enforce mandatory passed/conditional pre-shipment inspection report before balance release
+    const { data: validInspection } = await admin
+      .from('inspection_reports')
+      .select('id, result')
+      .eq('order_id', order.id)
+      .in('result', ['passed', 'conditional'])
+      .limit(1)
+      .maybeSingle();
 
-    if (orderErr) {
-      return { success: false, error: orderErr.message };
+    if (!validInspection) {
+      return {
+        success: false,
+        error: isAr
+          ? 'يلزم وجود تقرير فحص ميداني ناجح أو مشروط قبل الإفراج عن الـ 70% المتبقية'
+          : 'A passed or conditional pre-shipment inspection report is required before releasing the 70% balance',
+      };
     }
 
-    const now = new Date().toISOString();
-    await Promise.all([
-      admin
-        .from('order_stages')
-        .upsert(
-          {
-            order_id: order.id,
-            stage: 5,
-            status: 'completed',
-            completed_at: now,
-            updated_by: auth.userId,
-          },
-          { onConflict: 'order_id,stage' }
-        ),
-      admin
-        .from('order_stages')
-        .upsert(
-          {
-            order_id: order.id,
-            stage: 6,
-            status: 'active',
-            started_at: now,
-            updated_by: auth.userId,
-          },
-          { onConflict: 'order_id,stage' }
-        ),
-    ]);
+    // Prefer atomic DB RPC when migration 006 is installed
+    const supabase = await createServerSupabaseClient();
+    const rpcRes = await supabase.rpc('approve_order_inspection', { p_order_id: order.id });
+
+    if (rpcRes.error) {
+      if (!/approve_order_inspection/i.test(rpcRes.error.message)) {
+        return { success: false, error: rpcRes.error.message };
+      }
+
+      const now = new Date().toISOString();
+      const { error: orderErr } = await admin
+        .from('orders')
+        .update({
+          balance_released: true,
+          current_stage: 6,
+          updated_at: now,
+        })
+        .eq('id', order.id)
+        .eq('status', 'active')
+        .eq('deposit_paid', true)
+        .eq('balance_released', false)
+        .eq('current_stage', 5);
+
+      if (orderErr) {
+        return { success: false, error: orderErr.message };
+      }
+
+      await Promise.all([
+        admin
+          .from('order_stages')
+          .upsert(
+            {
+              order_id: order.id,
+              stage: 5,
+              status: 'completed',
+              completed_at: now,
+              updated_by: auth.userId,
+            },
+            { onConflict: 'order_id,stage' }
+          ),
+        admin
+          .from('order_stages')
+          .upsert(
+            {
+              order_id: order.id,
+              stage: 6,
+              status: 'active',
+              started_at: now,
+              updated_by: auth.userId,
+            },
+            { onConflict: 'order_id,stage' }
+          ),
+      ]);
+    }
 
     revalidatePath(`/${locale}/dashboard`);
     revalidatePath(`/${locale}/dashboard/orders/${orderNumber}`);
@@ -355,10 +442,38 @@ export async function updateCustomsAction(input: {
     };
   }
 
+  const role = auth.profile?.role;
+  if (role !== 'admin' && role !== 'agent') {
+    return {
+      success: false,
+      error: isAr
+        ? 'تحديث بيانات الجمارك ونافذة ACID مقتصر على فريق عمليات مرسى والمخلص المعتمد'
+        : 'Only Marsa operations staff or authorized agents can update customs records',
+    };
+  }
+
   if (!VALID_CUSTOMS_STATUSES.has(input.customsStatus)) {
     return {
       success: false,
       error: isAr ? 'حالة الجمارك غير صالحة' : 'Invalid customs status',
+    };
+  }
+
+  const cleanAcid = input.acidNumber.trim();
+  if (!isValidAcidNumber(cleanAcid)) {
+    return {
+      success: false,
+      error: isAr
+        ? 'رقم ACID يجب أن يتكون من 19 رقماً بالضبط وفقاً لمنظومة نافذة'
+        : 'Nafeza ACID number must be exactly 19 digits',
+    };
+  }
+
+  const cleanPort = input.portOfEntry.trim();
+  if (cleanPort && !isValidEgyptianPort(cleanPort)) {
+    return {
+      success: false,
+      error: isAr ? 'ميناء الوصول المحدد غير صالح' : 'Invalid Egyptian port of entry',
     };
   }
 
@@ -371,8 +486,8 @@ export async function updateCustomsAction(input: {
   }
 
   const ok = await updateOrderCustomsInfo(input.orderNumber, {
-    acidNumber: input.acidNumber.trim(),
-    portOfEntry: input.portOfEntry.trim(),
+    acidNumber: cleanAcid,
+    portOfEntry: cleanPort,
     blNumber: input.blNumber.trim(),
     shippingCarrier: input.shippingCarrier.trim(),
     customsStatus: input.customsStatus,
@@ -406,11 +521,39 @@ export async function sendOrderMessageAction(input: {
     };
   }
 
+  if (text.length > 2000) {
+    return {
+      success: false,
+      error: isAr
+        ? 'الرسالة طويلة جداً (الحد الأقصى 2000 حرف)'
+        : 'Message is too long (maximum 2,000 characters)',
+    };
+  }
+
   const auth = await getCurrentAuthContext();
   if (!auth) {
     return {
       success: false,
       error: isAr ? 'يرجى تسجيل الدخول لإرسال الرسائل' : 'Please sign in to send messages',
+    };
+  }
+
+  const rl = await checkRateLimit({
+    key: `order_chat:${auth.userId}`,
+    limit: 30,
+    windowMs: 5 * 60 * 1000,
+  });
+  if (!rl.allowed) {
+    logWarn('rate_limit_exceeded', {
+      endpoint: 'sendOrderMessageAction',
+      userId: auth.userId,
+      retryAfterSeconds: rl.retryAfterSeconds,
+    });
+    return {
+      success: false,
+      error: isAr
+        ? 'تم إرسال رسائل كثيرة بسرعة. يرجى الانتظار قليلاً ثم المحاولة مجدداً.'
+        : 'Too many messages sent. Please wait a moment and try again.',
     };
   }
 
@@ -422,8 +565,35 @@ export async function sendOrderMessageAction(input: {
     };
   }
 
-  const sourceLang: LanguageCode = input.currentRole === 'supplier' ? 'zh' : 'ar';
-  const targetLang: LanguageCode = input.currentRole === 'supplier' ? 'ar' : 'zh';
+  const supabase = await createServerSupabaseClient();
+  const actualRole = auth.profile?.role || input.currentRole;
+
+  let senderCountry: string | null = null;
+  let supplierCountry: string | null = null;
+
+  const [senderCompanyRes, supplierRes] = await Promise.all([
+    auth.profile?.company_id
+      ? supabase.from('companies').select('country').eq('id', auth.profile.company_id).maybeSingle()
+      : Promise.resolve({ data: null }),
+    supabase.from('suppliers').select('company_id').eq('id', order.supplier_id).maybeSingle(),
+  ]);
+
+  senderCountry = senderCompanyRes.data?.country ?? null;
+  if (supplierRes.data?.company_id) {
+    const { data: supComp } = await supabase
+      .from('companies')
+      .select('country')
+      .eq('id', supplierRes.data.company_id)
+      .maybeSingle();
+    supplierCountry = supComp?.country ?? null;
+  }
+
+  const { sourceLang, targetLang } = resolveChatLanguages({
+    senderRole: actualRole,
+    senderLocale: auth.profile?.locale || locale,
+    senderCountry,
+    supplierCountry,
+  });
 
   const { translatedText } = await translateTradeMessage({
     text,
@@ -431,13 +601,12 @@ export async function sendOrderMessageAction(input: {
     targetLang,
   });
 
-  const supabase = await createServerSupabaseClient();
   const { data, error } = await supabase
     .from('order_messages')
     .insert({
       order_id: order.id,
       sender_id: auth.userId,
-      sender_role: auth.profile?.role || input.currentRole,
+      sender_role: actualRole,
       original_text: text,
       translated_text: translatedText,
       source_language: sourceLang,

@@ -1,8 +1,10 @@
+import { notFound } from 'next/navigation';
 import {
   PrintableDocument,
   type DocumentType,
 } from '@/components/features/documents/printable-document';
 import { getOrderDetailByNumber } from '@/lib/database';
+import { isDemoModeEnabledServer } from '@/lib/config';
 
 interface DocumentPageProps {
   params: Promise<{ locale: string; id: string }>;
@@ -21,14 +23,21 @@ export default async function DocumentViewerPage({
     type && validTypes.includes(type as DocumentType) ? (type as DocumentType) : 'po';
 
   const detail = await getOrderDetailByNumber(id);
+  if (!detail && !isDemoModeEnabledServer()) {
+    notFound();
+  }
+
   const order = detail?.order;
   const rfq = detail?.buyRequest;
   const quote = detail?.quote;
   const buyerCompany = detail?.buyerCompany;
+  const supplier = detail?.supplier;
   const supplierCompany = detail?.supplierCompany;
 
   const specsObj =
-    rfq?.specifications && typeof rfq.specifications === 'object' && !Array.isArray(rfq.specifications)
+    rfq?.specifications &&
+    typeof rfq.specifications === 'object' &&
+    !Array.isArray(rfq.specifications)
       ? (rfq.specifications as Record<string, unknown>)
       : null;
 
@@ -42,6 +51,7 @@ export default async function DocumentViewerPage({
       buyerTaxId={buyerCompany?.tax_card || undefined}
       supplierCompany={supplierCompany?.name || undefined}
       supplierCountry={supplierCompany?.country || undefined}
+      supplierVerificationLevel={supplier?.verification_level ?? 0}
       productName={rfq?.product_name || undefined}
       specifications={
         typeof specsObj?.description === 'string' ? specsObj.description : undefined

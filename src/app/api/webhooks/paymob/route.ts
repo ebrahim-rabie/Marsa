@@ -1,13 +1,26 @@
 import { NextResponse } from 'next/server';
-import { verifyPaymobHmac, type PaymobTransactionPayload } from '@/lib/paymob';
 import {
+  isPaymentAmountValid,
+  verifyPaymobHmac,
+  type PaymobTransactionPayload,
+} from '@/lib/paymob';
+import {
+  createSupabaseAdminClient,
   updateOrderPaymentState,
   recordPaymentTransaction,
   getOrderByNumberAdmin,
   getPaymentByReferenceAdmin,
 } from '@/lib/database';
+import {
+  convertCurrency,
+  DEFAULT_FX_RATES,
+  parseOrderFxRates,
+  type CurrencyCode,
+} from '@/lib/currency';
 import { dispatchNotification, notifyAdmins } from '@/lib/notifications';
 import { logError, logInfo, logWarn } from '@/lib/logger';
+
+const SUPPORTED_CURRENCIES = new Set<CurrencyCode>(['USD', 'EGP', 'CNY']);
 
 export async function POST(request: Request) {
   try {
@@ -54,10 +67,58 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: 'Order not found' }, { status: 404 });
       }
 
-      // 3. Record completed payment transaction
+      if (order.deposit_paid) {
+        logWarn('paymob_duplicate_deposit_attempt', { orderNumber, transactionId, amountEgp });
+        return NextResponse.json({ status: 'already_paid', verified: true });
+      }
+
+      // 3. Validate paid EGP amount against authoritative expected deposit (±1 EGP tolerance)
+      const rawDeposit =
+        order.deposit_amount !== null && order.deposit_amount > 0
+          ? Number(order.deposit_amount)
+          : Number((Number(order.total_value) * 0.3).toFixed(2));
+      const orderCurrency: CurrencyCode = SUPPORTED_CURRENCIES.has(order.currency as CurrencyCode)
+        ? (order.currency as CurrencyCode)
+        : 'USD';
+      const fxRates = parseOrderFxRates(order.fx_rates_snapshot) || DEFAULT_FX_RATES;
+      const expectedEgp = convertCurrency(rawDeposit, orderCurrency, 'EGP', fxRates);
+
+      if (!isPaymentAmountValid(amountEgp, expectedEgp, 1)) {
+        logWarn('paymob_amount_mismatch', {
+          orderNumber,
+          transactionId,
+          paidEgp: amountEgp,
+          expectedEgp,
+        });
+        await recordPaymentTransaction({
+          order_id: order.id,
+          amount: amountEgp > 0 ? amountEgp : 0.01,
+          currency: 'EGP',
+          type: 'deposit',
+          status: 'pending',
+          method: transaction.source_data?.type || 'card',
+          reference: transactionId,
+          paid_at: new Date().toISOString(),
+        });
+        await notifyAdmins({
+          type: 'payment_mismatch',
+          title: `Paymob Amount Mismatch: ${orderNumber}`,
+          titleAr: `اختلاف مبلغ دفع Paymob للأوردر ${orderNumber}`,
+          body: `Transaction ${transactionId} paid EGP ${amountEgp.toLocaleString()}, expected EGP ${expectedEgp.toLocaleString()}. Order NOT advanced.`,
+          bodyAr: `المعاملة ${transactionId} سددت ${amountEgp.toLocaleString()} ج.م والمتوقع ${expectedEgp.toLocaleString()} ج.م. لم يتم تفعيل المرحلة تلقائياً.`,
+          link: `/ar/admin`,
+        });
+        return NextResponse.json({
+          status: 'needs_review',
+          verified: true,
+          reason: 'amount_mismatch',
+        });
+      }
+
+      // 4. Record completed payment transaction
       const recorded = await recordPaymentTransaction({
         order_id: order.id,
-        amount: amountEgp > 0 ? amountEgp : order.deposit_amount || order.total_value * 0.3,
+        amount: amountEgp,
         currency: 'EGP',
         type: 'deposit',
         status: 'completed',
@@ -73,13 +134,22 @@ export async function POST(request: Request) {
         );
       }
 
-      // 4. Advance order stage to at least 4 (Deposit & Production) & mark deposit as paid
+      // 5. Advance order stage to at least 4 (Deposit & Production) & mark deposit as paid
       await updateOrderPaymentState(orderNumber, {
         depositPaid: true,
         stage: Math.max(order.current_stage, 4),
       });
 
-      // 5. Notify buyer & admins of verified escrow deposit
+      // Resolve buyer preferred locale for notification deep-link
+      const admin = createSupabaseAdminClient();
+      const { data: buyerProfile } = await admin
+        .from('users')
+        .select('locale')
+        .eq('id', order.buyer_id)
+        .maybeSingle();
+      const buyerLocale = buyerProfile?.locale === 'en' ? 'en' : 'ar';
+
+      // 6. Notify buyer & admins of verified escrow deposit
       await Promise.allSettled([
         dispatchNotification({
           userId: order.buyer_id,
@@ -88,7 +158,7 @@ export async function POST(request: Request) {
           titleAr: `تم تأكيد إيداع الضمان المشروط (${orderNumber})`,
           body: `Your deposit of EGP ${amountEgp.toLocaleString()} has been verified and the order advanced to production.`,
           bodyAr: `تم تأكيد سداد مبلغ ${amountEgp.toLocaleString()} ج.م وانتقل الأوردر لمرحلة التصنيع.`,
-          link: `/ar/dashboard/orders/${orderNumber}`,
+          link: `/${buyerLocale}/dashboard/orders/${orderNumber}`,
         }),
         notifyAdmins({
           type: 'deposit_confirmed',

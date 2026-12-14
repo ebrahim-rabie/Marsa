@@ -18,7 +18,7 @@ import { cn } from '@/lib/utils';
 import { createClient as createBrowserSupabaseClient } from '@/lib/supabase/client';
 import type { OrderMessage } from '@/types/database';
 import type { ChatMessage, LanguageCode, UserRole } from '@/types/chat';
-import { QUICK_TRADE_REPLIES, translateTradeMessage } from '@/lib/translation';
+import { QUICK_TRADE_REPLIES } from '@/lib/translation';
 import { sendOrderMessageAction } from '@/app/[locale]/dashboard/actions';
 
 interface OrderChatDrawerProps {
@@ -53,7 +53,6 @@ export function OrderChatDrawer({
     () => Object.fromEntries(initialMessages.map((m) => [m.id, true]))
   );
   const messagesEndRef = useRef<HTMLDivElement>(null);
-  const messageSeqRef = useRef(initialMessages.length + 1);
 
   useEffect(() => {
     if (isOpen) {
@@ -175,53 +174,24 @@ export function OrderChatDrawer({
       };
 
       setMessages((prev) => [...prev, persistedMsg]);
-      setShowTranslatedMap((prev) => ({ ...prev, [persistedMsg.id]: true }));
+      setShowTranslatedMap((prev) => ({
+        ...prev,
+        [persistedMsg.id]: Boolean(persistedMsg.translatedText),
+      }));
       setIsTranslating(false);
       return;
     }
 
-    // Fallback translation preview if order is a local preview without DB persistence
-    const sourceLang: LanguageCode = currentRole === 'buyer' ? 'ar' : 'zh';
-    const targetLang: LanguageCode = currentRole === 'buyer' ? 'zh' : 'ar';
-    const { translatedText } = await translateTradeMessage({
-      text,
-      sourceLang,
-      targetLang,
-    });
-
-    const localId = `local-msg-${messageSeqRef.current++}`;
-    setMessages((prev) => [
-      ...prev,
-      {
-        id: localId,
-        orderId: orderNumber,
-        senderId: 'local',
-        senderName:
-          currentRole === 'buyer'
-            ? isArabic
-              ? 'أنا (المشتري)'
-              : 'Me (Buyer)'
-            : isArabic
-            ? 'أنا (المصنع)'
-            : 'Me (Factory)',
-        senderRole: currentRole,
-        originalText: text,
-        translatedText,
-        sourceLanguage: sourceLang,
-        targetLanguage: targetLang,
-        createdAt: new Date().toLocaleTimeString([], {
-          hour: '2-digit',
-          minute: '2-digit',
-        }),
-      },
-    ]);
-    setShowTranslatedMap((prev) => ({ ...prev, [localId]: true }));
-
     toast({
-      variant: 'warning',
-      title: isArabic ? 'لم يتم حفظ الرسالة بالسيرفر' : 'Message not saved to server',
-      description: res.error,
+      variant: 'error',
+      title: isArabic ? 'تعذر إرسال الرسالة' : 'Failed to send message',
+      description:
+        res.error ||
+        (isArabic
+          ? 'يرجى التحقق من اتصالك والمحاولة مرة أخرى'
+          : 'Please check your connection and try again'),
     });
+    setInputText(text);
     setIsTranslating(false);
   };
 

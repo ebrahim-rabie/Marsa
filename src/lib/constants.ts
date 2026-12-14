@@ -127,6 +127,27 @@ export const CUSTOMS_STATUSES: readonly CustomsStatus[] = [
   'cleared',
 ] as const;
 
+export const EGYPTIAN_PORT_CODES = [
+  'alexandria',
+  'sokhna',
+  'portsaid',
+  'damietta',
+  'cairo_cargo',
+] as const;
+
+export type EgyptianPortCode = (typeof EGYPTIAN_PORT_CODES)[number];
+
+export const ACID_NUMBER_REGEX = /^\d{19}$/;
+
+export function isValidAcidNumber(value: string): boolean {
+  const trimmed = value.trim();
+  return trimmed === '' || ACID_NUMBER_REGEX.test(trimmed);
+}
+
+export function isValidEgyptianPort(value: string): value is EgyptianPortCode {
+  return (EGYPTIAN_PORT_CODES as readonly string[]).includes(value.trim());
+}
+
 export const DISPUTE_TYPES: readonly DisputeType[] = [
   'quality',
   'quantity',

@@ -5,6 +5,7 @@ import { QuoteSubmissionDialog } from '@/components/features/quotes/quote-submis
 import { SupplierChatButton } from '@/components/features/supplier-portal/supplier-portal-chat-button';
 import { VerificationBadge } from '@/components/ui/verification-badge';
 import { EmptyState } from '@/components/ui/empty-state';
+import { SignedFileLink } from '@/components/features/documents/signed-file-link';
 import { getCurrentAuthContext, getSupplierPortalData } from '@/lib/database';
 import { getDealStageMeta } from '@/lib/constants';
 
@@ -120,6 +121,18 @@ export default async function SupplierPortalPage({
                         {isAr ? 'القسم: ' : 'Category: '}
                         {rfq.category || 'General'}
                       </p>
+                      {rfq.attachments && rfq.attachments.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5 pt-2">
+                          {rfq.attachments.map((attRef, idx) => (
+                            <SignedFileLink
+                              key={attRef}
+                              storageRef={attRef}
+                              label={isAr ? `مرفق #${idx + 1}` : `Attachment #${idx + 1}`}
+                              locale={locale}
+                            />
+                          ))}
+                        </div>
+                      )}
                     </div>
                     <QuoteSubmissionDialog
                       buyRequestId={rfq.id}

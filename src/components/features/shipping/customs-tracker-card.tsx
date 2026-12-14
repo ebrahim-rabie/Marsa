@@ -31,6 +31,7 @@ interface CustomsTrackerCardProps {
   initialBlNumber?: string;
   initialCarrier?: string;
   initialStage?: CustomsStage;
+  canEdit?: boolean;
   locale: string;
 }
 
@@ -93,6 +94,7 @@ export function CustomsTrackerCard({
   initialBlNumber = '',
   initialCarrier = 'COSCO Shipping Lines',
   initialStage = 'acid_issued',
+  canEdit = false,
   locale,
 }: CustomsTrackerCardProps) {
   const isArabic = locale === 'ar';
@@ -179,22 +181,24 @@ export function CustomsTrackerCard({
           </div>
         </div>
 
-        <Button
-          variant="secondary"
-          size="sm"
-          loading={isPending}
-          onClick={handleToggleEdit}
-          className="text-xs self-start sm:self-auto gap-1.5"
-        >
-          <Edit3 className="w-3.5 h-3.5" />
-          {isEditing
-            ? isArabic
-              ? 'حفظ التعديلات'
-              : 'Save Changes'
-            : isArabic
-            ? 'تعديل بيانات القيد'
-            : 'Edit Customs Info'}
-        </Button>
+        {canEdit && (
+          <Button
+            variant="secondary"
+            size="sm"
+            loading={isPending}
+            onClick={handleToggleEdit}
+            className="text-xs self-start sm:self-auto gap-1.5"
+          >
+            <Edit3 className="w-3.5 h-3.5" />
+            {isEditing
+              ? isArabic
+                ? 'حفظ التعديلات'
+                : 'Save Changes'
+              : isArabic
+              ? 'تعديل بيانات القيد'
+              : 'Edit Customs Info'}
+          </Button>
+        )}
       </div>
 
       {/* Key Identifier Grid */}
