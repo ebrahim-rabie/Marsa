@@ -37,6 +37,8 @@ Run the consolidated migration scripts in order inside the Supabase SQL Editor:
 2. [`../migrations/002_p0_hardening_and_guest_rfq.sql`](../migrations/002_p0_hardening_and_guest_rfq.sql)
 3. [`../migrations/003_p1_rpc_and_triggers.sql`](../migrations/003_p1_rpc_and_triggers.sql)
 4. [`../migrations/004_p2_storage_and_admin_policies.sql`](../migrations/004_p2_storage_and_admin_policies.sql)
+5. [`../migrations/005_p3_trade_finance_and_analytics.sql`](../migrations/005_p3_trade_finance_and_analytics.sql)
+6. [`../migrations/006_p0_escrow_and_fx_hardening.sql`](../migrations/006_p0_escrow_and_fx_hardening.sql)
 
 ### Option 2: `psql` CLI using modular table files
 [`apply_all.sql`](./apply_all.sql) uses `\ir` meta-commands, which are supported by the `psql` CLI (not the Supabase Web SQL Editor):
@@ -45,6 +47,8 @@ psql "$DATABASE_URL" -f supabase/tables/apply_all.sql
 psql "$DATABASE_URL" -f supabase/migrations/002_p0_hardening_and_guest_rfq.sql
 psql "$DATABASE_URL" -f supabase/migrations/003_p1_rpc_and_triggers.sql
 psql "$DATABASE_URL" -f supabase/migrations/004_p2_storage_and_admin_policies.sql
+psql "$DATABASE_URL" -f supabase/migrations/005_p3_trade_finance_and_analytics.sql
+psql "$DATABASE_URL" -f supabase/migrations/006_p0_escrow_and_fx_hardening.sql
 ```
 
 ### Option 3: Execute individual table files

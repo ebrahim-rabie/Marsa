@@ -14,7 +14,7 @@
 [![TypeScript](https://img.shields.io/badge/TypeScript-5-0F4C5C?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org)
 [![Supabase](https://img.shields.io/badge/Supabase-PostgreSQL%20%2B%20RLS-1B7A50?style=flat-square&logo=supabase&logoColor=white)](https://supabase.com)
 [![Tailwind CSS](https://img.shields.io/badge/Tailwind%20CSS-4-0F4C5C?style=flat-square&logo=tailwindcss&logoColor=38BDF8)](https://tailwindcss.com)
-[![Vitest](https://img.shields.io/badge/Vitest-31%20Unit%20Tests-1B7A50?style=flat-square&logo=vitest&logoColor=white)](https://vitest.dev)
+[![Vitest](https://img.shields.io/badge/Vitest-41%20Unit%20Tests-1B7A50?style=flat-square&logo=vitest&logoColor=white)](https://vitest.dev)
 [![Playwright](https://img.shields.io/badge/Playwright-E2E%20Verified-1B7A50?style=flat-square&logo=playwright&logoColor=white)](https://playwright.dev)
 [![i18n](https://img.shields.io/badge/i18n-Arabic%20RTL%20%7C%20English%20LTR-F2B01E?style=flat-square)](#)
 
@@ -125,8 +125,8 @@ flowchart LR
 | **Backend & Data** | Supabase (PostgreSQL 15+, RLS, Atomic SQL RPCs & Triggers, Auth, Realtime, Private Storage) |
 | **Payments** | Paymob Egypt Intention API (HMAC-SHA512 verified) + Bank Transfer / CBE Form 4 proof workflow |
 | **AI & Messaging** | Gemini / OpenAI-compatible trade translation, Resend Email, Meta WhatsApp Cloud API |
-| **Security & Ops** | Upstash Redis REST sliding-window rate limiter, structured JSON logger, GitHub Actions CI & Cron |
-| **Quality Assurance** | Vitest (9 suites / 31 unit tests), Playwright Chromium E2E (7 browser flows), ESLint 9, `tsc --noEmit` |
+| **Security & Ops** | Zod runtime validation, Upstash Redis REST sliding-window rate limiter, structured JSON logger, GitHub Actions CI & Cron |
+| **Quality Assurance** | Vitest (11 suites / 41 unit tests + v8 coverage), Playwright Chromium E2E (7 browser flows), ESLint 9, `tsc --noEmit` |
 
 ---
 
@@ -153,12 +153,13 @@ Minimum required keys for live persistence:
 
 ### 3. Apply Database Migrations (Supabase SQL Editor)
 
-Execute the 5 idempotent migrations in order inside your Supabase project:
+Execute the 6 idempotent migrations in order inside your Supabase project:
 1. [`supabase/migrations/001_initial_schema.sql`](supabase/migrations/001_initial_schema.sql) — Core 14 tables, enums, indexes, and initial RLS
 2. [`supabase/migrations/002_p0_hardening_and_guest_rfq.sql`](supabase/migrations/002_p0_hardening_and_guest_rfq.sql) — Guest RFQ leads, idempotency indexes, hardened RLS
 3. [`supabase/migrations/003_p1_rpc_and_triggers.sql`](supabase/migrations/003_p1_rpc_and_triggers.sql) — Atomic `accept_quote` RPC, supplier rating & deal triggers
 4. [`supabase/migrations/004_p2_storage_and_admin_policies.sql`](supabase/migrations/004_p2_storage_and_admin_policies.sql) — 6 private storage buckets, Realtime publication, admin policies
 5. [`supabase/migrations/005_p3_trade_finance_and_analytics.sql`](supabase/migrations/005_p3_trade_finance_and_analytics.sql) — Partner-backed `trade_credit_applications` table & RLS
+6. [`supabase/migrations/006_p0_escrow_and_fx_hardening.sql`](supabase/migrations/006_p0_escrow_and_fx_hardening.sql) — Live FX snapshot locking in `accept_quote` & atomic `approve_order_inspection` balance-release gate
 
 ### 4. Run Locally
 

@@ -1,8 +1,8 @@
 # Marsa (مرسى) — Software Design Specification (SDS)
 
 **Document ID:** `MARSA-SDS-001`  
-**Version:** `1.0.0`  
-**Date:** 2026-12-08  
+**Version:** `1.1.0`  
+**Date:** 2026-12-14  
 **Standard:** IEEE 1016 (Software Design Descriptions)  
 **Product:** Marsa (مرسى) — Managed B2B Cross-Border Sourcing Platform  
 **Companion Documents:** [Software Requirements Specification (SRS)](./SRS.md) · [API Documentation](./API_DOCUMENTATION.md)
@@ -14,6 +14,7 @@
 | Version | Date | Author | Summary of Changes |
 | :--- | :--- | :--- | :--- |
 | 1.0.0 | 2026-12-08 | Marsa Engineering | Initial comprehensive SDS detailing system architecture, Next.js 16 app design, 15-table PostgreSQL ER model, sequence/state workflows, RLS hardening design, and DevOps/testing blueprint. |
+| 1.1.0 | 2026-12-14 | Marsa Engineering | Updated architecture to reflect implemented `src/proxy.ts`, 16 PostgreSQL tables (including `trade_credit_applications`), migrations `001`–`006`, all 11 REST routes, all 24 Server Actions, Zod validation, and structured logging. |
 
 ---
 
@@ -29,8 +30,9 @@
 | **Internationalization** | `next-intl` | `4.14.6` (`ar` default RTL, `en` LTR, `localePrefix: 'always'`) |
 | **Database & Auth** | Supabase (`@supabase/ssr`, `@supabase/supabase-js`) | PostgreSQL 15+, Auth JWT cookies, RLS, Storage, Realtime |
 | **Payments** | Paymob Egypt (Unified Intention API + Webhooks) | Domestic EGP cards/wallets; complemented by bank/Form 4 proof workflow for China imports |
-| **API Documentation** | OpenAPI 3.1 + Swagger UI | `/api/openapi.json` & `/api/docs` |
-| **Planned Integrations** | Resend (Email), Meta WhatsApp Cloud API, LLM/MT Translation API | Server-side adapters behind `src/lib/` |
+| **Validation & Security** | `zod`, Upstash Redis REST sliding-window rate limiter, `crypto.timingSafeEqual` | Runtime schema validation (`src/lib/validators`), constant-time HMAC & Cron auth |
+| **API Documentation** | OpenAPI 3.1 + Swagger UI (optionally gated via `DISABLE_PUBLIC_API_DOCS=true`) | `/api/openapi.json` & `/api/docs` |
+| **External Adapters** | Resend (Email), Meta WhatsApp Cloud API, Gemini / OpenAI Translation API, `open.er-api.com` FX | Server-side adapters behind `src/lib/` |
 
 ### 1.2 High-Level System Architecture
 
@@ -379,26 +381,31 @@ sequenceDiagram
 
 ## 5. API, Server Actions & Repository Design
 
-### 5.1 REST Route Handlers
+### 5.1 REST Route Handlers (11 Endpoints)
 
 | Endpoint | Method | Auth | Request / Response Contract |
 | :--- | :---: | :--- | :--- |
-| `/api/payments/paymob/create-intention` | `POST` | Supabase Session (Order Owner) | Body: `{ orderNumber }` (amount & currency derived server-side from `orders`). Returns `{ success, clientSecret, checkoutUrl }`. |
-| `/api/webhooks/paymob` | `POST` | `?hmac=<SHA512>` | Validates 20-field alphabetical Paymob payload in constant time; idempotently writes `payments` & advances `orders`. |
-| `/api/cron/keepalive` | `GET` | `Authorization: Bearer <CRON_SECRET>` | Admin client queries `companies(id)` limit 1; returns `{ status, timestamp, rowsChecked }`. |
-| `/api/openapi.json` | `GET` | Public | Serves OpenAPI 3.1 JSON spec. |
-| `/api/docs` | `GET` | Public | Serves Swagger UI HTML pointing to `/api/openapi.json`. |
+| `/api/payments/paymob/create-intention` | `POST` | Supabase Session (Order Owner) | Zod-validated `{ orderNumber, customer, locale }`. Derives EGP deposit server-side from locked `orders.fx_rates_snapshot` (or live FX). |
+| `/api/webhooks/paymob` | `POST` | `?hmac=<SHA512>` | Fail-closed constant-time 20-field HMAC-SHA512 check, idempotency on `reference`, deposit amount validation (±1 EGP), buyer locale deep-link. |
+| `/api/storage/upload` | `POST` | Session (Guest allowed for `rfq-attachments`) | MIME & size checks, order-participation check on `orderId`, private bucket upload & `documents` indexing. |
+| `/api/storage/signed-url` | `GET` | Supabase Session | Generates 15-min signed URLs authorized for admins, file owners, order participants, and verified suppliers on open RFQs. |
+| `/api/fx` | `GET` | Public | 6h-cached live USD/EGP/CNY rates (`open.er-api.com`) with benchmark fallback. |
+| `/api/notifications` | `GET`, `PATCH` | Supabase Session | Fetches user notifications and marks single/all notifications read. |
+| `/api/admin/export` | `GET` | Admin Session | RFC-4180 formula-safe UTF-8 BOM CSV exports for `orders`, `rfqs`, and `payments`. |
+| `/api/cron/keepalive` | `GET` | `Authorization: Bearer <CRON_SECRET>` | Constant-time fail-closed auth; pings `companies` to keep free-tier Supabase active. |
+| `/api/cron/expire-stale` | `GET`, `POST` | `Authorization: Bearer <CRON_SECRET>` | Constant-time fail-closed auth; expires stale RFQs, quotes, and expired supplier verifications. |
+| `/api/openapi.json`, `/api/docs` | `GET` | Public (or Admin-only when `DISABLE_PUBLIC_API_DOCS=true`) | OpenAPI 3.1 JSON spec & Swagger UI HTML. |
 
-### 5.2 Server Actions Inventory
+### 5.2 Server Actions Inventory (24 Actions — All Implemented)
 
-| Module | Action | Status | Responsibility |
-| :--- | :--- | :--- | :--- |
-| `src/app/[locale]/auth/actions.ts` | `loginAction`, `registerAction`, `logoutAction`, `resetPasswordAction` | Implemented (Needs Hardening) | Supabase Auth lifecycle; allowlist signup roles to `buyer | supplier`; remove production demo-cookie backdoor. |
-| `src/app/[locale]/request/new/actions.ts` | `insertBuyRequest` | Implemented (Needs Fix) | Validate with Zod, upload attachments, insert `buy_requests` (nullable `buyer_id` for guests), notify admin. |
-| `src/app/[locale]/supplier-portal/actions.ts` | `submitQuoteAction`, `scheduleVideoTourAction`, `submitVerificationDocAction` | **Planned (Phase 2)** | Persist supplier quotes, video tour slots, and verification files. |
-| `src/app/[locale]/dashboard/actions.ts` | `acceptQuoteAction`, `approveInspectionAction`, `submitDisputeAction`, `submitReviewAction` | **Planned (Phase 2)** | Atomic order creation, inspection sign-off, dispute escrow freeze, and completed-order reviews. |
-| `src/app/[locale]/admin/actions.ts` | `resolveDisputeAction`, `approveVerificationAction`, `updateCustomsAction`, `advanceOrderStageAction` | **Planned (Phase 2)** | Admin-only arbitration rulings, verification tier upgrades, Nafeza ACID updates, and stage overrides. |
-| `src/components/features/chat/actions.ts` | `sendTranslatedMessageAction` | **Planned (Phase 2)** | Order participation check, server-side translation, and `order_messages` persistence. |
+| Module | Actions | Status | Responsibility |
+| :--- | :--- | :---: | :--- |
+| `src/app/[locale]/auth/actions.ts` | `loginAction`, `registerAction`, `resetPasswordAction`, `logoutAction`, `switchRoleAction` | **Implemented** | Supabase Auth lifecycle, allowlisted roles (`buyer \| supplier`), guest RFQ auto-claiming on signup, dev-only demo mode. |
+| `src/app/[locale]/request/new/actions.ts` | `insertBuyRequest` | **Implemented** | Zod-validated guest/auth RFQ intake, IOR card status, IP rate limit, admin + buyer notifications. |
+| `src/app/[locale]/dashboard/actions.ts` | `acceptQuoteAction`, `approveInspectionAction`, `createDisputeAction`, `submitReviewAction`, `updateCustomsAction`, `sendOrderMessageAction`, `submitBankTransferProofAction` | **Implemented** | Atomic quote accept + live FX lock, Stage 5 inspection-gated balance release (`approve_order_inspection` RPC), escrow-freeze disputes, 1:1 reviews, admin/agent-only 19-digit ACID customs, rate-limited translated chat, bank proof submission. |
+| `src/app/[locale]/dashboard/finance/actions.ts` | `submitTradeCreditAction` | **Implemented** | Zod-validated partner-backed trade credit pre-qualification applications. |
+| `src/app/[locale]/supplier-portal/actions.ts` | `submitQuoteAction`, `scheduleVideoTourAction` | **Implemented** | Supplier quote submission and Level 2 live factory video tour booking. |
+| `src/app/[locale]/admin/actions.ts` | `resolveDisputeAction`, `updateBuyRequestStatusAction`, `updateSupplierVerificationAction`, `uploadInspectionReportAction`, `confirmPaymentAction`, `adminSubmitQuoteAction`, `adminAdvanceStageAction`, `reviewTradeCreditAction` | **Implemented** | Dispute arbitration + payment ledger entry, RFQ triage, verification upgrades, QC report upload, amount-checked bank confirmation, concierge quotes, Stage 7 & audit-note guarded stage control, credit review. |
 
 ### 5.3 Repository Client Selection Policy (`src/lib/database.ts`)
 

@@ -1,8 +1,8 @@
 # Marsa (مرسى) — API & Backend Endpoints Documentation
 
 **Platform:** Marsa B2B Cross-Border Sourcing Platform (Egypt 🇪🇬 / China 🇨🇳)  
-**Version:** 1.0.0  
-**Base URL (Local):** `http://localhost:3001` (or `http://localhost:3000`)  
+**Version:** 1.1.0  
+**Base URL (Local):** `http://localhost:3000` (or `http://localhost:3001`)  
 **Base URL (Production):** `https://marsa.trade`  
 **Protocol:** HTTPS / REST / JSON  
 
@@ -28,26 +28,22 @@ Initializes an escrow payment transaction using Paymob's modern Intention API. C
 
 * **Endpoint:** `POST /api/payments/paymob/create-intention`
 * **Content-Type:** `application/json`
-* **Authentication:** Public / Session
+* **Authentication:** Required (Supabase Buyer Session matching `orders.buyer_id`)
+* **Rate Limit:** 10 requests / 15 minutes per IP
 
-#### Request Body Schema:
+#### Request Body Schema (Zod-validated):
+> **Security Note:** `amountEgp` is never accepted from the client; it is derived strictly server-side from the order's `deposit_amount` (or 30% of `total_value`) converted using the locked `orders.fx_rates_snapshot` (or live FX fallback).
+
 ```json
 {
   "orderNumber": "string (required, e.g. ORD-0042)",
-  "amountEgp": "number (required, amount in EGP, e.g. 150000)",
+  "locale": "ar | en (optional, default: ar)",
   "customer": {
     "firstName": "string (optional, default: Buyer)",
     "lastName": "string (optional, default: Marsa)",
     "email": "string (optional, e.g. buyer@company.com)",
     "phone": "string (required, Egyptian phone, e.g. +201001234567)"
-  },
-  "items": [
-    {
-      "name": "string (optional)",
-      "amountEgp": "number (optional)",
-      "quantity": "integer (optional)"
-    }
-  ]
+  }
 }
 ```
 
@@ -238,6 +234,25 @@ Designed to run automatically via GitHub Actions or Vercel Cron every 5 days. Ex
 curl -X GET "http://localhost:3001/api/cron/keepalive" \
   -H "Authorization: Bearer your-secret-cron-token"
 ```
+
+### 3.2 Daily Stale Records Expiry Maintenance
+Runs daily via GitHub Actions (`daily-maintenance.yml`) to expire past-due `buy_requests`, past-due `quotes`, and downgrade suppliers whose verification audits have expired.
+
+* **Endpoint:** `GET /api/cron/expire-stale` or `POST /api/cron/expire-stale`
+* **Authentication:** `Authorization: Bearer <CRON_SECRET>` (constant-time `crypto.timingSafeEqual`, fail-closed in production)
+
+---
+
+### 3.3 Additional Platform REST Endpoints
+
+| Endpoint | Method | Auth | Purpose |
+| :--- | :---: | :--- | :--- |
+| `/api/fx` | `GET` | Public | 6h-cached live USD/EGP/CNY benchmark exchange rates (`open.er-api.com`) with fallback. |
+| `/api/storage/upload` | `POST` | Session (Guest allowed for `rfq-attachments`) | Uploads files to the 6 private Supabase buckets with MIME/size validation and `orderId` participation checks. |
+| `/api/storage/signed-url` | `GET` | Session | Issues 15-minute signed download URLs authorized for admins, upload owners, order participants, and verified suppliers on open RFQs. |
+| `/api/notifications` | `GET`, `PATCH` | Session | Lists recent in-app notifications and marks individual or all notifications as read. |
+| `/api/admin/export?entity={orders\|rfqs\|payments}` | `GET` | Admin Session | Streams RFC-4180 formula-safe UTF-8 BOM CSV exports (up to 500 recent rows). |
+| `/api/openapi.json`, `/api/docs` | `GET` | Public (or Admin-only if `DISABLE_PUBLIC_API_DOCS=true`) | OpenAPI 3.1 spec and Swagger UI. |
 
 ---
 

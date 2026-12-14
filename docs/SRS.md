@@ -1,11 +1,11 @@
 # Marsa (مرسى) — Software Requirements Specification (SRS)
 
 **Document ID:** `MARSA-SRS-001`  
-**Version:** `1.0.0`  
-**Date:** 2026-12-08  
+**Version:** `1.1.0`  
+**Date:** 2026-12-14  
 **Standard:** ISO/IEC/IEEE 29148 (IEEE 830)  
 **Product:** Marsa (مرسى) — Managed B2B Cross-Border Sourcing Platform (Egypt 🇪🇬 ⟷ China 🇨🇳 / Egypt 🇪🇬)  
-**Status:** Baseline Draft (Reconciled with `marsa-platform` v0.1.0 & Startup MVP Plan v0.2)
+**Status:** Reconciled with `marsa-platform` (Phases P0–P3 + Security Hardening)
 
 ---
 
@@ -14,6 +14,7 @@
 | Version | Date | Author | Summary of Changes |
 | :--- | :--- | :--- | :--- |
 | 1.0.0 | 2026-12-08 | Marsa Engineering | Initial comprehensive SRS covering Phase 0–3 scope, canonical functional/non-functional requirements, compliance constraints, and traceability against current `marsa-platform` codebase. |
+| 1.1.0 | 2026-12-14 | Marsa Engineering | Reconciled traceability matrix with implemented Phases P0–P3, migration `006` escrow/FX hardening, Zod validation, IOR flag, and cross-party signed document access. |
 
 ---
 
@@ -288,20 +289,20 @@ Priorities: **P0** (Must-have for live operation), **P1** (Core Phase 2 platform
 
 ## 6. Release Roadmap & Requirements Traceability Matrix
 
-| Requirement Group | Target Phase | Current Codebase Status (`marsa-platform` v0.1.0) | Key Gaps to Close |
+| Requirement Group | Target Phase | Current Codebase Status (`marsa-platform` v1.1) | Remaining Operational / Phase 3 Gaps |
 | :--- | :---: | :--- | :--- |
-| **FR-I18N** (Landing, i18n, SEO, PWA) | Phase 0 | **Mostly Implemented** | Localize `/request/new`; replace placeholder `wa.me/201000000000`; fix `robots.ts` to disallow `/supplier-portal`. |
-| **FR-RFQ** (Buy Request Submission) | Phase 0 | **Partially Implemented (Broken on live DB)** | Make `buyer_id` nullable or link auth user; persist contact info & images; display UI errors; notify admin. |
-| **FR-AUTH** (Auth, OTP, Reset, RBAC) | Phase 2 | **Partially Implemented (Security Gaps)** | Disable `marsa_demo_user` bypass in prod; enforce route RBAC; allowlist signup role; wire OTP & password reset. |
-| **FR-SUP** (Directory & Verification) | Phase 2 | **UI Prototype (Mock Data)** | Wire `/suppliers`, `/suppliers/[id]`, verification uploads & tour scheduling to Supabase; harden `suppliers` RLS. |
-| **FR-QTE** (Quotes & Side-by-Side Table) | Phase 2 | **UI Prototype (Mock Data)** | Wire `QuoteSubmissionDialog` and buyer comparison table to `quotes`; add atomic accept-quote transaction. |
-| **FR-ORD** (7-Stage Order Lifecycle) | Phase 2 | **UI Prototype (Stage Drift)** | Unify 7-stage labels across app; wire `/dashboard/orders/[id]` to live `orders` & `order_stages`. |
-| **FR-PAY** (Escrow & Paymob) | Phase 2 | **Backend Partial (Bugs)** | Add auth & server-side amount lookup to `create-intention`; fix webhook `getOrderByNumber` admin lookup, fail-closed HMAC, idempotency; add bank/Form 4 offline proof flow. |
-| **FR-QC** (Inspection Reports) | Phase 2 | **UI Prototype (Mock Data)** | Build inspector/admin upload form; wire buyer approve/dispute buttons to DB state transitions. |
-| **FR-LOG** (Nafeza ACID & Customs) | Phase 2 | **UI Prototype (Local State)** | Wire `CustomsTrackerCard` save action to `updateOrderCustomsInfo` with admin/broker auth & 19-digit validation. |
-| **FR-CHAT** (Cross-Border Chat) | Phase 2 | **UI Prototype (Dictionary Fallback)** | Wire `OrderChatDrawer` to `order_messages` + Supabase Realtime + real translation API; remove simulated auto-reply. |
-| **FR-DOC** (Printable Docs & Vault) | Phase 2 | **UI Prototype (Mock Data)** | Hydrate `PrintableDocument` from live order/company records; wire `FileUploader` to Supabase Storage. |
-| **FR-DSP** (Dispute Arbitration) | Phase 2 | **UI Prototype (`setTimeout`)** | Wire `/dashboard/disputes/new` and `ResolveDisputeDialog` to `disputes`, `orders`, and `payments`. |
-| **FR-REV** (Verified Reviews) | Phase 2 | **UI Prototype (Local State)** | Wire `ReviewDialog` to `submitReviewRecord`; add completed-order RLS check & rating aggregation trigger. |
-| **FR-NTF** (Notifications) | Phase 2 | **Schema Only** | Mount `ToastProvider`; integrate Resend + WhatsApp Cloud API + in-app notification bell. |
-| **FR-ADM** (Admin Console) | Phase 2 | **UI Prototype (Mock KPIs)** | Query live GMV/order/dispute/verification queues; enforce `role = 'admin'`. |
+| **FR-I18N** (Landing, i18n, SEO, PWA) | Phase 0 | **Implemented** | Replace default `https://marsa.trade` with cleared production domain and live `NEXT_PUBLIC_WHATSAPP_NUMBER`. |
+| **FR-RFQ** (Buy Request Submission) | Phase 0 | **Implemented** (Zod validated, guest + auth, IOR flag, guest auto-claim on signup) | Confirm final starter category & test creditable sourcing fee in Phase 0/1 interviews. |
+| **FR-AUTH** (Auth, OTP, Reset, RBAC) | Phase 2 | **Implemented** (`proxy.ts` RBAC, password reset, dev-only demo mode) | **FR-AUTH-03** WhatsApp / Phone OTP login not yet built. |
+| **FR-SUP** (Directory & Verification) | Phase 2 | **Implemented** (URL filters, live Supabase directory, 3-tier verification + daily expiry cron) | Recruit and verify first real Egyptian & Chinese factories. |
+| **FR-QTE** (Quotes & Side-by-Side Table) | Phase 2 | **Implemented** (supplier + admin concierge quotes, atomic `accept_quote` RPC + live FX lock) | None in code; calibrate landed-cost estimates against real broker invoices. |
+| **FR-ORD** (7-Stage Order Lifecycle) | Phase 2 | **Implemented** (unified 7 stages, Stage 7 completion & audit-note guards) | Execute first 10 real end-to-end deals. |
+| **FR-PAY** (Escrow & Paymob) | Phase 2 | **Implemented** (auth + locked FX EGP amount, fail-closed HMAC-SHA512, amount validation, Bank/Form 4 proof workflow) | Activate live Paymob merchant keys & complete CBE/FRA legal review. |
+| **FR-QC** (Inspection Reports) | Phase 2 | **Implemented** (admin upload, `approve_order_inspection` RPC + Stage 5 / passed-report gate, signed report links) | Sign MoU with 3rd-party inspection partner (SGS / TÜV / Intertek). |
+| **FR-LOG** (Nafeza ACID & Customs) | Phase 2 | **Implemented** (admin/agent-only updates, 19-digit ACID & port validation, read-only buyer view) | Automated external Nafeza/carrier API feeds (Phase 3). |
+| **FR-CHAT** (Cross-Border Chat) | Phase 2 | **Implemented** (Supabase Realtime, company-country language resolution, Gemini/OpenAI adapter, rate limiting, safe `null` fallback) | Configure live `GEMINI_API_KEY` or `TRANSLATION_API_KEY` in production. |
+| **FR-DOC** (Printable Docs & Vault) | Phase 2 | **Implemented** (404 on missing orders, no fake sample defaults, cross-party signed URLs & UI viewers) | Draft formal bilingual legal contract template with Egyptian counsel. |
+| **FR-DSP** (Dispute Arbitration) | Phase 2 | **Implemented** (escrow freeze, custom settlement/refund amount + `payments` ledger entry) | Publish formal arbitration SLA policy. |
+| **FR-REV** (Verified Reviews) | Phase 2 | **Implemented** (completed-order RLS & 1:1 unique constraint, auto rating/deal triggers) | None in code. |
+| **FR-NTF** (Notifications) | Phase 2 | **Implemented** (`ToastProvider`, in-app bell, Resend email & Meta WhatsApp Cloud adapters) | Configure live `RESEND_API_KEY` and Meta WhatsApp Cloud credentials. |
+| **FR-ADM** (Admin Console & Analytics) | Phase 2–3 | **Implemented** (live KPIs, corridor analytics, formula-safe CSV export, trade finance review) | Add Sentry error monitoring & Supabase local RLS integration test suite. |
