@@ -1,6 +1,7 @@
 import { createClient as createBrowserClient } from '@/lib/supabase/client';
 import { createClient as createServerSupabaseClient } from '@/lib/supabase/server';
 import { createAdminClient as createSupabaseAdminClient } from '@/lib/supabase/admin';
+import { logError } from '@/lib/logger';
 import type {
   Database,
   User,
@@ -90,7 +91,7 @@ export async function createCompanyRecord(
     .single();
 
   if (error || !data) {
-    console.error('Error creating company record:', error);
+    logError('db_create_company_failed', { error: error?.message });
     return null;
   }
   return data;
@@ -107,7 +108,7 @@ export async function createUserRecord(
     .single();
 
   if (error || !data) {
-    console.error('Error creating user record:', error);
+    logError('db_create_user_failed', { error: error?.message });
     return null;
   }
   return data;
@@ -137,7 +138,7 @@ export async function createBuyRequestRecord(
       .single();
 
     if (error) {
-      console.error('Database error inserting buy request:', error);
+      logError('db_insert_buy_request_failed', { error: error.message });
       return { success: false, error: error.message };
     }
 
@@ -200,7 +201,7 @@ export async function createSupplierRecord(
     .single();
 
   if (error || !data) {
-    console.error('Error creating supplier record:', error);
+    logError('db_create_supplier_failed', { error: error?.message });
     return null;
   }
   return data;
@@ -523,7 +524,7 @@ export async function updateOrderPaymentState(
     .eq('order_number', orderNumber);
 
   if (error) {
-    console.error('Error updating order payment state:', error);
+    logError('db_update_order_payment_state_failed', { error: error.message });
     return false;
   }
   return true;
@@ -562,7 +563,7 @@ export async function updateOrderCustomsInfo(
     .eq('order_number', orderNumber);
 
   if (error) {
-    console.error('Error updating order customs info:', error);
+    logError('db_update_order_customs_failed', { error: error.message });
     return false;
   }
   return true;
@@ -1137,7 +1138,7 @@ export async function recordPaymentTransaction(
     .single();
 
   if (error || !data) {
-    console.error('Error recording payment transaction:', error);
+    logError('db_record_payment_failed', { error: error?.message });
     return null;
   }
   return data;
@@ -1158,7 +1159,7 @@ export async function createDisputeRecord(
     .single();
 
   if (error || !data) {
-    console.error('Error creating dispute record:', error);
+    logError('db_create_dispute_failed', { error: error?.message });
     return null;
   }
   return data;
@@ -1198,7 +1199,7 @@ export async function submitReviewRecord(
     .single();
 
   if (error || !data) {
-    console.error('Error submitting review:', error);
+    logError('db_submit_review_failed', { error: error?.message });
     return null;
   }
   return data;
@@ -1232,7 +1233,7 @@ export async function sendOrderMessage(
     .single();
 
   if (error || !data) {
-    console.error('Error inserting order message:', error);
+    logError('db_insert_order_message_failed', { error: error?.message });
     return null;
   }
   return data;

@@ -1,4 +1,5 @@
 import { createSupabaseAdminClient, isValidUuid } from '@/lib/database';
+import { logWarn } from '@/lib/logger';
 
 export interface NotificationPayload {
   userId?: string | null;
@@ -78,7 +79,7 @@ export async function sendResendEmail(params: {
     });
     return res.ok;
   } catch (err) {
-    console.warn('Resend email dispatch failed:', err);
+    logWarn('resend_email_dispatch_failed', { error: err });
     return false;
   }
 }
@@ -112,7 +113,7 @@ export async function sendWhatsAppMessage(params: {
     );
     return res.ok;
   } catch (err) {
-    console.warn('WhatsApp Cloud API dispatch failed:', err);
+    logWarn('whatsapp_cloud_dispatch_failed', { error: err });
     return false;
   }
 }
@@ -193,7 +194,7 @@ export async function notifyAdmins(
         );
       }
     } catch (err) {
-      console.warn('Admin notification lookup failed:', err);
+      logWarn('admin_notification_lookup_failed', { error: err });
     }
   }
 

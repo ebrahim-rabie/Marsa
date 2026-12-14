@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import { logError } from '@/lib/logger';
 
 export interface PaymobCustomer {
   firstName: string;
@@ -135,7 +136,7 @@ export function verifyPaymobHmac(
 ): boolean {
   const hmacSecret = process.env.PAYMOB_HMAC_SECRET;
   if (!hmacSecret) {
-    console.error('PAYMOB_HMAC_SECRET is not configured — rejecting webhook (fail-closed)');
+    logError('paymob_hmac_secret_missing', { action: 'reject_webhook_fail_closed' });
     return false;
   }
 

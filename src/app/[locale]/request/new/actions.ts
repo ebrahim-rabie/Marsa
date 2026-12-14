@@ -9,6 +9,7 @@ import {
 import { dispatchNotification, notifyAdmins } from '@/lib/notifications';
 import { checkRateLimit, getClientIpFromHeaders } from '@/lib/rate-limit';
 import { logError, logWarn } from '@/lib/logger';
+import { buyRequestSchema } from '@/lib/validators';
 
 export type ImportCardStatus = 'has_card' | 'needs_ior' | 'unsure';
 
@@ -33,10 +34,6 @@ export interface BuyRequestFormData {
   attachments?: string[];
   locale?: string;
 }
-
-const VALID_PREFERENCES = new Set<SupplierPreference>(['both', 'egyptian', 'chinese']);
-const VALID_CURRENCIES = new Set(['USD', 'EGP', 'CNY']);
-const VALID_IMPORT_CARD_STATUSES = new Set<ImportCardStatus>(['has_card', 'needs_ior', 'unsure']);
 
 export async function insertBuyRequest(formData: BuyRequestFormData) {
   const isAr = (formData.locale || 'ar') === 'ar';
@@ -69,41 +66,32 @@ export async function insertBuyRequest(formData: BuyRequestFormData) {
       };
     }
 
-    const productName = formData.productName?.trim();
-    const category = formData.category?.trim();
-    const specifications = formData.specifications?.trim();
-    const quantity = Number(formData.quantity);
-    const fullName = formData.fullName?.trim();
-    const companyName = formData.companyName?.trim();
-    const phone = formData.phone?.trim();
-    const email = formData.email?.trim() || null;
-
-    if (!productName || !category || !specifications) {
+    const parsedRfq = buyRequestSchema.safeParse(formData);
+    if (!parsedRfq.success) {
       return {
         success: false,
         error: isAr
-          ? 'يرجى إدخال اسم المنتج والفئة والمواصفات المطلوبة.'
-          : 'Please provide product name, category, and specifications.',
+          ? 'يرجى التحقق من إدخال جميع بيانات طلب الشراء والكمية وبيانات التواصل بشكل صحيح.'
+          : 'Please check product details, quantity, and contact fields.',
       };
     }
 
-    if (!Number.isFinite(quantity) || quantity <= 0) {
-      return {
-        success: false,
-        error: isAr
-          ? 'يرجى إدخال كمية صحيحة أكبر من صفر.'
-          : 'Please enter a valid quantity greater than zero.',
-      };
-    }
-
-    if (!fullName || !companyName || !phone) {
-      return {
-        success: false,
-        error: isAr
-          ? 'يرجى إدخال الاسم واسم الشركة ورقم الهاتف للتواصل.'
-          : 'Please provide your name, company name, and WhatsApp phone number.',
-      };
-    }
+    const {
+      productName,
+      category,
+      specifications,
+      quantity,
+      unit,
+      budgetMin,
+      budgetMax,
+      currency,
+      supplierPreference: supplierPref,
+      importCardStatus,
+      fullName,
+      companyName,
+      phone,
+      email,
+    } = parsedRfq.data;
 
     // Local sandbox fallback when Supabase credentials are not configured
     if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY) {
@@ -124,22 +112,6 @@ export async function insertBuyRequest(formData: BuyRequestFormData) {
         buyerId = null;
       }
     }
-
-    const supplierPref: SupplierPreference =
-      formData.supplierPreference && VALID_PREFERENCES.has(formData.supplierPreference)
-        ? formData.supplierPreference
-        : 'both';
-
-    const currency =
-      formData.currency && VALID_CURRENCIES.has(formData.currency) ? formData.currency : 'USD';
-
-    const importCardStatus: ImportCardStatus =
-      formData.importCardStatus && VALID_IMPORT_CARD_STATUSES.has(formData.importCardStatus)
-        ? formData.importCardStatus
-        : 'unsure';
-
-    const budgetMin = formData.budgetMin ? Number(formData.budgetMin) : null;
-    const budgetMax = formData.budgetMax ? Number(formData.budgetMax) : null;
 
     const result = await createBuyRequestRecord({
       buyer_id: buyerId,
@@ -162,9 +134,9 @@ export async function insertBuyRequest(formData: BuyRequestFormData) {
         },
       },
       quantity: Math.round(quantity),
-      unit: formData.unit?.trim() || 'units',
-      budget_min: budgetMin !== null && Number.isFinite(budgetMin) ? budgetMin : null,
-      budget_max: budgetMax !== null && Number.isFinite(budgetMax) ? budgetMax : null,
+      unit: unit || 'units',
+      budget_min: budgetMin,
+      budget_max: budgetMax,
       budget_currency: currency,
       supplier_pref: supplierPref,
       delivery_date: formData.deliveryDate || null,

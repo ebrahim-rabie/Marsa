@@ -1,6 +1,14 @@
 import { NextResponse } from 'next/server';
+import { getCurrentAuthContext } from '@/lib/database';
 
 export async function GET() {
+  if (process.env.DISABLE_PUBLIC_API_DOCS === 'true') {
+    const auth = await getCurrentAuthContext();
+    if (!auth || auth.profile?.role !== 'admin') {
+      return NextResponse.json({ error: 'OpenAPI spec is restricted to admins' }, { status: 403 });
+    }
+  }
+
   const openApiSpec = {
     openapi: '3.1.0',
     info: {

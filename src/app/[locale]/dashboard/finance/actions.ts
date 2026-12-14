@@ -11,19 +11,13 @@ import {
 import { notifyAdmins } from '@/lib/notifications';
 import { checkRateLimit, getClientIpFromHeaders } from '@/lib/rate-limit';
 import { logWarn } from '@/lib/logger';
+import { tradeCreditSchema } from '@/lib/validators';
 
 export interface CreditActionResult {
   success: boolean;
   error?: string;
   applicationId?: string;
 }
-
-const VALID_FACILITIES = new Set<TradeCreditFacilityType>([
-  'form4_working_capital',
-  'lc_financing',
-  'deferred_balance',
-]);
-const VALID_TENORS = new Set([30, 60, 90]);
 
 export async function submitTradeCreditAction(input: {
   facilityType: TradeCreditFacilityType;
@@ -70,31 +64,27 @@ export async function submitTradeCreditAction(input: {
     };
   }
 
-  const amount = Number(input.requestedAmount);
-  const tenorDays = Math.round(Number(input.tenorDays));
-  const currency =
-    input.currency === 'USD' || input.currency === 'CNY' ? input.currency : 'EGP';
+  const parsed = tradeCreditSchema.safeParse({
+    facilityType: input.facilityType,
+    requestedAmount: input.requestedAmount,
+    currency: input.currency || 'EGP',
+    tenorDays: Math.round(Number(input.tenorDays)),
+    annualRevenueBand: input.annualRevenueBand,
+    commercialRegRef: input.commercialRegRef,
+    orderId: input.orderId || '',
+    supportingDocRefs: input.supportingDocRefs,
+  });
 
-  if (!VALID_FACILITIES.has(input.facilityType)) {
+  if (!parsed.success) {
     return {
       success: false,
-      error: isAr ? 'نوع التسهيل التمويلي غير صالح' : 'Invalid facility type',
+      error: isAr
+        ? 'يرجى التحقق من نوع التسهيل ومبلغ التمويل ومدة السداد (30 أو 60 أو 90 يوماً)'
+        : 'Please verify facility type, financing amount, and tenor (30, 60, or 90 days)',
     };
   }
 
-  if (!Number.isFinite(amount) || amount <= 0) {
-    return {
-      success: false,
-      error: isAr ? 'يرجى إدخال مبلغ تمويل صحيح أكبر من صفر' : 'Enter a valid financing amount',
-    };
-  }
-
-  if (!VALID_TENORS.has(tenorDays)) {
-    return {
-      success: false,
-      error: isAr ? 'مدة السداد يجب أن تكون 30 أو 60 أو 90 يوماً' : 'Tenor must be 30, 60, or 90 days',
-    };
-  }
+  const { requestedAmount: amount, tenorDays, currency } = parsed.data;
 
   try {
     const supabase = await createServerSupabaseClient();

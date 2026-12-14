@@ -1,26 +1,10 @@
-import crypto from 'crypto';
 import { NextResponse } from 'next/server';
 import { createSupabaseAdminClient } from '@/lib/database';
+import { isAuthorizedCronRequest } from '@/lib/cron-auth';
 import { logError, logInfo, logWarn } from '@/lib/logger';
 
-function isAuthorizedCron(request: Request): boolean {
-  const expectedSecret = process.env.CRON_SECRET?.trim();
-  if (!expectedSecret) {
-    // Allow unauthenticated invocation only in non-production local development when secret is unset
-    return process.env.NODE_ENV !== 'production';
-  }
-
-  const authHeader = request.headers.get('authorization') || '';
-  const expectedHeader = `Bearer ${expectedSecret}`;
-
-  const a = Buffer.from(authHeader);
-  const b = Buffer.from(expectedHeader);
-  if (a.length !== b.length) return false;
-  return crypto.timingSafeEqual(a, b);
-}
-
 async function runMaintenance(request: Request) {
-  if (!isAuthorizedCron(request)) {
+  if (!isAuthorizedCronRequest(request)) {
     logWarn('cron_expire_stale_unauthorized');
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }

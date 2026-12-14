@@ -6,6 +6,7 @@ import { getLiveFxRates } from '@/lib/fx';
 import { isDemoModeEnabledServer } from '@/lib/config';
 import { checkRateLimit, getClientIpFromHeaders } from '@/lib/rate-limit';
 import { logError, logWarn } from '@/lib/logger';
+import { paymobCreateIntentionSchema } from '@/lib/validators';
 
 const SUPPORTED_CURRENCIES = new Set<CurrencyCode>(['USD', 'EGP', 'CNY']);
 
@@ -33,19 +34,15 @@ export async function POST(request: Request) {
     }
 
     const body = await request.json();
-    const { orderNumber, customer, locale } = body as {
-      orderNumber?: string;
-      customer?: { firstName?: string; lastName?: string; email?: string; phone?: string };
-      locale?: 'ar' | 'en';
-    };
-
-    if (!orderNumber || !customer?.phone) {
+    const parsed = paymobCreateIntentionSchema.safeParse(body);
+    if (!parsed.success) {
       return NextResponse.json(
-        { error: 'Missing required fields: orderNumber, customer.phone' },
+        { error: 'Missing or invalid fields: orderNumber, customer.phone' },
         { status: 400 }
       );
     }
 
+    const { orderNumber, customer, locale } = parsed.data;
     const safeLocale = locale === 'en' ? 'en' : 'ar';
 
     // Require an authenticated Supabase session

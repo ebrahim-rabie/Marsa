@@ -1,4 +1,5 @@
 import type { LanguageCode, QuickReplyTemplate } from '@/types/chat';
+import { logWarn } from '@/lib/logger';
 
 // B2B Trade Terminology Dictionary for Arabic, Chinese, and English
 const TRADE_DICTIONARY: Record<string, { ar: string; zh: string; en: string }> = {
@@ -146,7 +147,7 @@ async function callLiveTranslationProvider(
         }
       }
     } catch (err) {
-      console.warn('Gemini translation fallback triggered:', err);
+      logWarn('gemini_translation_fallback_triggered', { error: err });
     }
   }
 
@@ -184,7 +185,7 @@ async function callLiveTranslationProvider(
         }
       }
     } catch (err) {
-      console.warn('OpenAI-compatible translation fallback triggered:', err);
+      logWarn('openai_translation_fallback_triggered', { error: err });
     }
   }
 
