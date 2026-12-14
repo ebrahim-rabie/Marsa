@@ -10,6 +10,8 @@ import { dispatchNotification, notifyAdmins } from '@/lib/notifications';
 import { checkRateLimit, getClientIpFromHeaders } from '@/lib/rate-limit';
 import { logError, logWarn } from '@/lib/logger';
 
+export type ImportCardStatus = 'has_card' | 'needs_ior' | 'unsure';
+
 export interface BuyRequestFormData {
   productName: string;
   category: string;
@@ -20,6 +22,7 @@ export interface BuyRequestFormData {
   budgetMax?: string;
   currency?: string;
   supplierPreference?: SupplierPreference;
+  importCardStatus?: ImportCardStatus;
   deliveryDate?: string;
   notes?: string;
   fullName: string;
@@ -33,6 +36,7 @@ export interface BuyRequestFormData {
 
 const VALID_PREFERENCES = new Set<SupplierPreference>(['both', 'egyptian', 'chinese']);
 const VALID_CURRENCIES = new Set(['USD', 'EGP', 'CNY']);
+const VALID_IMPORT_CARD_STATUSES = new Set<ImportCardStatus>(['has_card', 'needs_ior', 'unsure']);
 
 export async function insertBuyRequest(formData: BuyRequestFormData) {
   const isAr = (formData.locale || 'ar') === 'ar';
@@ -129,6 +133,11 @@ export async function insertBuyRequest(formData: BuyRequestFormData) {
     const currency =
       formData.currency && VALID_CURRENCIES.has(formData.currency) ? formData.currency : 'USD';
 
+    const importCardStatus: ImportCardStatus =
+      formData.importCardStatus && VALID_IMPORT_CARD_STATUSES.has(formData.importCardStatus)
+        ? formData.importCardStatus
+        : 'unsure';
+
     const budgetMin = formData.budgetMin ? Number(formData.budgetMin) : null;
     const budgetMax = formData.budgetMax ? Number(formData.budgetMax) : null;
 
@@ -143,6 +152,8 @@ export async function insertBuyRequest(formData: BuyRequestFormData) {
       specifications: {
         description: specifications,
         notes: formData.notes?.trim() || null,
+        importCardStatus,
+        needsIorPartner: importCardStatus === 'needs_ior',
         contact: {
           fullName,
           companyName,
@@ -181,8 +192,8 @@ export async function insertBuyRequest(formData: BuyRequestFormData) {
         type: 'new_rfq',
         title: `New Buy Request ${rfqCode}: ${productName}`,
         titleAr: `طلب شراء جديد ${rfqCode}: ${productName}`,
-        body: `${companyName} (${fullName}, ${phone}) requested ${Math.round(quantity)} ${formData.unit || 'units'} [${category}].`,
-        bodyAr: `أرسلت ${companyName} (${fullName} - ${phone}) طلب شراء بكمية ${Math.round(quantity)} ${formData.unit || 'وحدة'} في قسم ${category}.`,
+        body: `${companyName} (${fullName}, ${phone}) requested ${Math.round(quantity)} ${formData.unit || 'units'} [${category}] · Import Card: ${importCardStatus}.`,
+        bodyAr: `أرسلت ${companyName} (${fullName} - ${phone}) طلب شراء بكمية ${Math.round(quantity)} ${formData.unit || 'وحدة'} في قسم ${category} · البطاقة الاستيرادية: ${importCardStatus}.`,
         link: `/${isAr ? 'ar' : 'en'}/admin`,
       }),
       ...(email

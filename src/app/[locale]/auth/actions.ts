@@ -2,6 +2,7 @@
 
 import {
   createServerSupabaseClient,
+  createSupabaseAdminClient,
   getUserProfile,
   createCompanyRecord,
   createUserRecord,
@@ -233,6 +234,32 @@ export async function registerAction(formData: FormData): Promise<AuthActionResu
           verification_level: 0,
           active: true,
         });
+      }
+
+      // Claim any historical Phase 0/1 guest RFQs matching this buyer's email or phone
+      if (role === 'buyer') {
+        try {
+          const admin = createSupabaseAdminClient();
+          const claimPayload = {
+            buyer_id: authData.user.id,
+            company_id: comp?.id || null,
+            updated_at: new Date().toISOString(),
+          };
+          await admin
+            .from('buy_requests')
+            .update(claimPayload)
+            .is('buyer_id', null)
+            .ilike('contact_email', email);
+          if (phone.length >= 8) {
+            await admin
+              .from('buy_requests')
+              .update(claimPayload)
+              .is('buyer_id', null)
+              .eq('contact_phone', phone);
+          }
+        } catch {
+          // Non-blocking: registration still succeeds if claim query fails
+        }
       }
     }
 

@@ -42,6 +42,7 @@ export async function resolveDisputeAction(input: {
   disputeId: string;
   orderId: string;
   decision: 'refund_buyer' | 'mediated_settlement' | 'release_supplier';
+  settlementAmount?: number;
   notes: string;
   locale?: string;
 }): Promise<AdminActionResponse> {
@@ -58,19 +59,68 @@ export async function resolveDisputeAction(input: {
     };
   }
 
-  const decisionLabel: Record<typeof input.decision, string> = {
-    refund_buyer: 'Full refund to buyer',
-    mediated_settlement: 'Mediated settlement (15% buyer discount)',
-    release_supplier: 'Dispute rejected — release balance to supplier',
-  };
+  const customAmount =
+    input.settlementAmount !== undefined && Number.isFinite(Number(input.settlementAmount))
+      ? Number(input.settlementAmount)
+      : null;
 
-  const resolutionSummary = input.notes.trim()
-    ? `${decisionLabel[input.decision]} — ${input.notes.trim()}`
-    : decisionLabel[input.decision];
+  if (
+    input.decision === 'mediated_settlement' &&
+    customAmount !== null &&
+    customAmount <= 0
+  ) {
+    return {
+      success: false,
+      error: isAr
+        ? 'يرجى إدخال قيمة تسوية صحيحة أكبر من صفر'
+        : 'Please enter a valid positive settlement amount',
+    };
+  }
 
   try {
     const admin = createSupabaseAdminClient();
     const now = new Date().toISOString();
+
+    const { data: orderSnapshot, error: snapErr } = await admin
+      .from('orders')
+      .select('id, order_number, buyer_id, total_value, deposit_amount, balance_amount, currency')
+      .eq('id', input.orderId)
+      .single();
+
+    if (snapErr || !orderSnapshot) {
+      return {
+        success: false,
+        error: snapErr?.message || (isAr ? 'الطلب غير موجود' : 'Order not found'),
+      };
+    }
+
+    const currency = orderSnapshot.currency || 'USD';
+    const defaultRefund = Number(
+      orderSnapshot.deposit_amount ?? Number(orderSnapshot.total_value) * 0.3
+    );
+    const defaultBalance = Number(
+      orderSnapshot.balance_amount ?? Number(orderSnapshot.total_value) * 0.7
+    );
+    const settledAmount =
+      input.decision === 'refund_buyer'
+        ? customAmount && customAmount > 0
+          ? customAmount
+          : defaultRefund
+        : input.decision === 'mediated_settlement'
+        ? customAmount && customAmount > 0
+          ? customAmount
+          : Number((Number(orderSnapshot.total_value) * 0.1).toFixed(2))
+        : defaultBalance;
+
+    const decisionLabel: Record<typeof input.decision, string> = {
+      refund_buyer: `Refund to buyer (${currency} ${settledAmount.toLocaleString()})`,
+      mediated_settlement: `Mediated settlement rebate (${currency} ${settledAmount.toLocaleString()})`,
+      release_supplier: `Dispute rejected — release balance to supplier (${currency} ${settledAmount.toLocaleString()})`,
+    };
+
+    const resolutionSummary = input.notes.trim()
+      ? `${decisionLabel[input.decision]} — ${input.notes.trim()}`
+      : decisionLabel[input.decision];
 
     const { error: disputeErr } = await admin
       .from('disputes')
@@ -99,6 +149,20 @@ export async function resolveDisputeAction(input: {
 
     if (orderErr) {
       return { success: false, error: orderErr.message };
+    }
+
+    // Record corresponding arbitration settlement entry in payments ledger
+    if (settledAmount > 0) {
+      await admin.from('payments').insert({
+        order_id: input.orderId,
+        type: input.decision === 'release_supplier' ? 'balance' : 'refund',
+        amount: Number(settledAmount.toFixed(2)),
+        currency,
+        status: input.decision === 'refund_buyer' ? 'refunded' : 'completed',
+        method: 'admin_arbitration',
+        reference: `ARB-${input.disputeId.slice(0, 8)}-${Date.now()}`,
+        paid_at: now,
+      });
     }
 
     if (updatedOrder?.buyer_id) {
@@ -669,7 +733,7 @@ export async function adminAdvanceStageAction(input: {
 
     const { data: order, error: fetchErr } = await admin
       .from('orders')
-      .select('id, order_number, buyer_id, current_stage, status')
+      .select('id, order_number, buyer_id, current_stage, status, deposit_paid, balance_released')
       .eq('id', input.orderId)
       .single();
 
@@ -680,8 +744,47 @@ export async function adminAdvanceStageAction(input: {
       };
     }
 
+    const trimmedNotes = input.notes?.trim() || '';
+    const isSkippingStages = Math.abs(targetStage - order.current_stage) > 1;
+    if (isSkippingStages && !trimmedNotes) {
+      return {
+        success: false,
+        error: isAr
+          ? 'يلزم كتابة ملاحظة تدقيق عند تخطي أكثر من مرحلة واحدة'
+          : 'An audit note is required when skipping multiple stages',
+      };
+    }
+
     const resolvedOrderNumber = order.order_number || input.orderNumber;
     const isFinalStage = targetStage === 7;
+
+    if (isFinalStage) {
+      if (!order.deposit_paid || !order.balance_released) {
+        return {
+          success: false,
+          error: isAr
+            ? 'لا يمكن إغلاق الطلب في المرحلة 7 قبل تأكيد المقدم والإفراج عن الرصيد المتبقي'
+            : 'Cannot complete Stage 7 before deposit is paid and balance is released',
+        };
+      }
+
+      const { data: openDispute } = await admin
+        .from('disputes')
+        .select('id')
+        .eq('order_id', order.id)
+        .in('status', ['open', 'investigating', 'escalated'])
+        .limit(1)
+        .maybeSingle();
+
+      if (openDispute || order.status === 'disputed') {
+        return {
+          success: false,
+          error: isAr
+            ? 'لا يمكن إكمال الطلب لوجود نزاع مفتوح غير محلول'
+            : 'Cannot complete an order with an active unresolved dispute',
+        };
+      }
+    }
 
     const { error: updateErr } = await admin
       .from('orders')

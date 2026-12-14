@@ -43,6 +43,7 @@ export default function BuyRequestForm() {
     budgetMax: '',
     currency: 'USD',
     supplierPreference: 'both',
+    importCardStatus: 'unsure',
     deliveryDate: '',
     notes: '',
     fullName: '',
@@ -498,6 +499,52 @@ export default function BuyRequestForm() {
                       {pref.title}
                     </div>
                     <div className="text-xs text-[#465A60]">{pref.desc}</div>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <label className="text-sm font-medium text-[#465A60] block mb-2.5">
+                {locale === 'ar'
+                  ? 'هل تمتلك بطاقة استيرادية مصرية (IOR)؟'
+                  : 'Do you hold an Egyptian Import Card (IOR)?'}
+              </label>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                {(
+                  [
+                    {
+                      value: 'has_card',
+                      title: locale === 'ar' ? 'نعم، لدي بطاقة استيرادية' : 'Yes, I have an Import Card',
+                      desc: locale === 'ar' ? 'تخليص مباشر باسم شركتي على نافذة' : 'Direct Nafeza clearance under my company',
+                    },
+                    {
+                      value: 'needs_ior',
+                      title: locale === 'ar' ? 'أحتاج شريك استيراد (IOR)' : 'Need an IOR Partner',
+                      desc: locale === 'ar' ? 'استيراد لحساب الغير عبر شريك مرسى المعتمد' : 'Import via vetted Marsa IOR partner',
+                    },
+                    {
+                      value: 'unsure',
+                      title: locale === 'ar' ? 'غير متأكد / محلي فقط' : 'Unsure / Local Only',
+                      desc: locale === 'ar' ? 'أحتاج استشارة فريق مرسى' : 'Advise me during quote comparison',
+                    },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => handleSelectChange('importCardStatus', opt.value)}
+                    className={cn(
+                      'p-3 rounded-xl border text-start transition-all',
+                      formData.importCardStatus === opt.value
+                        ? 'border-[#0F4C5C] bg-[#E3EEED] ring-2 ring-[#0F4C5C]/20'
+                        : 'border-[#D2DDDB] bg-white hover:bg-gray-50'
+                    )}
+                  >
+                    <div className="font-semibold text-xs text-[#0F4C5C] mb-1">
+                      {opt.title}
+                    </div>
+                    <div className="text-[11px] text-[#465A60]">{opt.desc}</div>
                   </button>
                 ))}
               </div>

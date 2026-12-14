@@ -35,6 +35,9 @@ export function ResolveDisputeDialog({
   const [decision, setDecision] = useState<
     'refund_buyer' | 'release_supplier' | 'mediated_settlement'
   >('refund_buyer');
+  const [settlementAmount, setSettlementAmount] = useState<string>(
+    frozenBalance > 0 ? String(Math.round(frozenBalance * 0.15)) : ''
+  );
   const [resolutionNotes, setResolutionNotes] = useState('');
 
   const handleResolve = (e: React.FormEvent) => {
@@ -42,10 +45,13 @@ export function ResolveDisputeDialog({
     setError(null);
 
     startTransition(async () => {
+      const parsedAmount = settlementAmount.trim() ? Number(settlementAmount) : undefined;
       const res = await resolveDisputeAction({
         disputeId,
         orderId: orderUuid,
         decision,
+        settlementAmount:
+          decision === 'release_supplier' ? undefined : parsedAmount,
         notes: resolutionNotes,
         locale,
       });
@@ -176,13 +182,13 @@ export function ResolveDisputeDialog({
                   <div>
                     <div className="text-xs font-bold text-[#0F4C5C]">
                       {isAr
-                        ? 'تسوية ودية بخصم 15% (Mediated Settlement)'
-                        : 'Mediated Settlement (15% Discount)'}
+                        ? 'تسوية ودية بخصم مخصص (Mediated Settlement)'
+                        : 'Mediated Settlement (Custom Rebate)'}
                     </div>
                     <div className="text-[11px] text-[#465A60]">
                       {isAr
-                        ? 'خصم 15% لصالح المشتري والإفراج عن الباقي للمصنع مع شحن البضاعة.'
-                        : 'Compromise settlement releasing 85% to factory and 15% rebate to buyer.'}
+                        ? 'تحديد مبلغ خصم/استرداد جزئي للمشتري والإفراج عن المتبقي للمصنع.'
+                        : 'Set a custom rebate/refund for the buyer and release the remainder to the factory.'}
                     </div>
                   </div>
                 </label>
@@ -211,6 +217,29 @@ export function ResolveDisputeDialog({
                 </label>
               </div>
             </div>
+
+            {(decision === 'mediated_settlement' || decision === 'refund_buyer') && (
+              <div>
+                <label className="text-xs font-semibold text-[#0F4C5C] mb-1 block">
+                  {decision === 'refund_buyer'
+                    ? isAr
+                      ? 'قيمة الاسترداد للمشتري (اختياري — الافتراضي كامل المقدم)'
+                      : 'Refund Amount to Buyer (optional — defaults to full deposit)'
+                    : isAr
+                    ? 'قيمة الخصم / التسوية للمشتري'
+                    : 'Mediated Rebate Amount to Buyer'}
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  value={settlementAmount}
+                  onChange={(e) => setSettlementAmount(e.target.value)}
+                  placeholder={frozenBalance > 0 ? String(frozenBalance) : '0.00'}
+                  className="w-full rounded-md border border-[#D2DDDB] p-2 text-xs font-mono focus:ring-[#0F4C5C] focus:border-[#0F4C5C]"
+                />
+              </div>
+            )}
 
             <div>
               <label className="text-xs font-semibold text-[#0F4C5C] mb-1 block">

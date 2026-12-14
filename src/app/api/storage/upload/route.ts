@@ -153,12 +153,50 @@ export async function POST(request: Request) {
       );
     }
 
+    const admin = createSupabaseAdminClient();
+
+    // Verify order participation before allowing an upload to link a documents row to orderId
+    let verifiedOrderId: string | null = null;
+    if (orderId) {
+      if (!auth || !isValidUuid(orderId)) {
+        return NextResponse.json({ error: 'Invalid or unauthorized orderId' }, { status: 400 });
+      }
+      const isPrivileged = auth.profile?.role === 'admin' || auth.profile?.role === 'agent';
+      if (isPrivileged) {
+        verifiedOrderId = orderId;
+      } else {
+        const { data: targetOrder } = await admin
+          .from('orders')
+          .select('id, buyer_id, supplier_id')
+          .eq('id', orderId)
+          .maybeSingle();
+
+        let isParticipant = targetOrder?.buyer_id === auth.userId;
+        if (!isParticipant && targetOrder && auth.profile?.company_id) {
+          const { data: supplierRow } = await admin
+            .from('suppliers')
+            .select('id')
+            .eq('id', targetOrder.supplier_id)
+            .eq('company_id', auth.profile.company_id)
+            .maybeSingle();
+          isParticipant = Boolean(supplierRow);
+        }
+
+        if (!isParticipant) {
+          return NextResponse.json(
+            { error: 'Forbidden: You are not a participant on this order' },
+            { status: 403 }
+          );
+        }
+        verifiedOrderId = orderId;
+      }
+    }
+
     const ownerPrefix = auth?.userId || 'guest';
     const ext = sanitizeExtension(file.name, file.type);
     const objectPath = `${ownerPrefix}/${Date.now()}-${crypto.randomUUID()}.${ext}`;
     const buffer = Buffer.from(await file.arrayBuffer());
 
-    const admin = createSupabaseAdminClient();
     const { error: uploadError } = await admin.storage
       .from(bucket)
       .upload(objectPath, buffer, {
@@ -177,7 +215,7 @@ export async function POST(request: Request) {
       const { data: docRow } = await admin
         .from('documents')
         .insert({
-          order_id: orderId && isValidUuid(orderId) ? orderId : null,
+          order_id: verifiedOrderId,
           company_id: auth.profile?.company_id || null,
           type: documentType,
           name: file.name,

@@ -102,17 +102,24 @@ export function AdvanceStageDialog({
           {targetStage === 7 && (
             <div className="rounded-md bg-emerald-50 border border-emerald-200 p-2.5 text-xs text-emerald-900">
               {isAr
-                ? 'اختيار المرحلة 7 سيقوم تلقائياً بتحديث حالة الأوردر إلى «مكتمل» وإتاحة تقييم المصنع للمشتري.'
-                : 'Selecting Stage 7 automatically marks the order as Completed and unlocks buyer reviews for this supplier.'}
+                ? 'اختيار المرحلة 7 يغلق الطلب كـ «مكتمل» ويفتح التقييم — يشترط تأكيد المقدم والإفراج عن الرصيد وعدم وجود نزاع مفتوح.'
+                : 'Stage 7 marks the order Completed and unlocks reviews — requires confirmed deposit, released balance, and no open disputes.'}
             </div>
           )}
 
           <div>
             <label className="text-xs font-semibold text-[#0F4C5C] block mb-1">
-              {isAr ? 'ملاحظات التحديث (تظهر في إشعار المشتري وسجل المراحل)' : 'Audit Notes (logged & sent to buyer)'}
+              {Math.abs(targetStage - currentStage) > 1
+                ? isAr
+                  ? 'ملاحظات التدقيق (إلزامية عند تخطي المراحل) *'
+                  : 'Audit Notes (required when skipping stages) *'
+                : isAr
+                ? 'ملاحظات التحديث (تظهر في إشعار المشتري وسجل المراحل)'
+                : 'Audit Notes (logged & sent to buyer)'}
             </label>
             <textarea
               rows={3}
+              required={Math.abs(targetStage - currentStage) > 1}
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               placeholder={
